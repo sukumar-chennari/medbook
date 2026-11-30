@@ -204,3 +204,43 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **Found:** after editing `src/index.ts` the container saw the new file, but `tsx watch` never restarted the API (uptime kept growing). File-change events do not pass through Docker Desktop's file sharing here.
 - **Workaround:** `make restart` (restarts api and worker, which load the mounted source). `make up` also rebuilds.
 - **Possible fix later:** a polling watcher (for example `nodemon --legacy-watch`). It adds a dev dependency, so it needs a decision first.
+
+## 034. Phase 2 choices (agreed with Sukumar)
+
+- **Slot length:** a fixed 30 minutes for every doctor. Simplest to build and to explain; per-doctor lengths can come later.
+- **When slots exist:** generated ahead of time for the next 4 weeks. The unique index on (doctorId, start) protects against duplicates. (Built in step 2b.)
+- **Time zones:** all times stored in UTC, shown to people in Asia/Kolkata. (Built from step 2b on.)
+- **Pull requests:** one branch per step, made from the latest `main`, PR target `main`. No more stacking (see the stacked PR mix-up after Phase 1).
+
+## 035. A doctor's id is their user account id
+
+- **Chose:** `GET /doctors/:id` and the `id` in search results is the doctor's **user** id. The profile has its own `_id` that is never exposed.
+- **Why:** slots and appointments will store the same doctor id, so there is exactly one kind of doctor id and no confusion between "user id" and "profile id". The profile's `userId` is unique, so a doctor has at most one profile.
+
+## 036. The doctor's name is copied into the profile (denormalized)
+
+- **Chose:** `DoctorProfile.name` is a copy of `User.name`, so searching and sorting doctors reads one collection.
+- **Why:** in MongoDB you model for how the data is read. The alternative is joining users and profiles (`$lookup`) on every search, which is slower and harder to page through.
+- **Cost:** the copy can go stale if a user's name changes. Names change rarely and only an admin will change a doctor's, and that code must update both (to be done with the admin features).
+- **Interview angle:** this is a place where PostgreSQL would simply `JOIN` and avoid the duplication, so it is a fair "where would you choose SQL instead" example. See also the brief's question about why MongoDB here.
+
+## 037. Doctor search: escaped "contains" matching, capped and stably paged
+
+- **Chose:** `q` matches the name OR the speciality (case-insensitive, anywhere in the text); `speciality` narrows further. The text is regex-escaped before it reaches MongoDB. `limit` is capped at 50. Results sort by `name` then `_id`, so pages never repeat or skip a doctor.
+- **Why escaped:** unescaped, `(` crashes the query and `(a+)+$` can freeze it (regex denial of service). Tests send both. Query values must be plain strings or numbers (Zod), so `q[$ne]=x` style operator tricks never reach the database.
+- **Known limit:** a case-insensitive "contains" regex cannot use an index, so every search scans the profiles. Fine for hundreds of doctors. If the directory grows into the tens of thousands, move to a text index or Atlas Search.
+- **Not yet:** caching the list in Redis (a brief item) comes in its own step.
+
+## 038. Browsing doctors is public, with its own rate limit
+
+- **Chose:** `GET /doctors` and `GET /doctors/:id` need no login (like a clinic noticeboard) and show only name, speciality, bio and fee. Never the doctor's email. A new limiter, `search`, allows 60 requests per minute per IP, to stop scrapers copying the whole list.
+
+## 039. Seed data: synthetic, repeatable, refuses production
+
+- **Chose:** `make seed` creates 1 admin, 8 doctors (with profiles) and 3 patients, all with `@example.com` emails (a reserved domain no real person can own), and one shared development password written in the script. Running it again creates nothing and never overwrites later edits. `assertSeedAllowed` makes it refuse when `NODE_ENV` is `production`, so a well-known password can never reach a real server.
+- **Why:** the brief requires synthetic data only, and a repeatable seed is what makes `make up` + `make seed` give anyone a working demo.
+
+## 040. Consultation fee is a whole number of rupees
+
+- **Chose:** `consultationFee` is an integer (rupees), validated to be a whole number of at least 0.
+- **Why:** money must never be a decimal, because computers store decimals in binary and they drift. Whole numbers are exact. When real payments are added, conversion to paise happens at the payment boundary.

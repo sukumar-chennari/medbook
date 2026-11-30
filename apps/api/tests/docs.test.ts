@@ -5,6 +5,7 @@ import request from 'supertest';
 import { createApp } from '../src/app';
 import { buildOpenApiSpec } from '../src/docs/openapi';
 import { createAuthRouter } from '../src/routes/auth';
+import { createDoctorsRouter } from '../src/routes/doctors';
 import { healthRouter } from '../src/routes/health';
 import { testAuthConfig, testRateLimitDeps } from './helpers/config';
 
@@ -23,7 +24,8 @@ function routesOf(router: Router, prefix: string): string[] {
     route?: { path: string; methods: Record<string, boolean> };
   }[]) {
     if (!layer.route) continue;
-    const path = (prefix + layer.route.path).replace(/\/$/, '') || '/';
+    // Express writes a parameter as ":id", OpenAPI writes it as "{id}". Convert so they compare.
+    const path = (prefix + layer.route.path).replace(/\/$/, '').replace(/:(\w+)/g, '{$1}') || '/';
     for (const method of Object.keys(layer.route.methods)) {
       found.push(`${method.toUpperCase()} ${path}`);
     }
@@ -31,7 +33,6 @@ function routesOf(router: Router, prefix: string): string[] {
   return found;
 }
 
-// "/auth/me" with a {param} would be written /auth/{id} in OpenAPI; we have none yet.
 function documentedOperations(): string[] {
   const spec = buildOpenApiSpec() as { paths: Record<string, Record<string, unknown>> };
   return Object.entries(spec.paths).flatMap(([path, ops]) =>
@@ -51,6 +52,7 @@ describe('OpenAPI spec', () => {
     const real = [
       ...routesOf(healthRouter({}), '/health'),
       ...routesOf(createAuthRouter(testAuthConfig), '/auth'),
+      ...routesOf(createDoctorsRouter(), '/doctors'),
     ].sort();
 
     expect(documentedOperations().sort()).toEqual(real);

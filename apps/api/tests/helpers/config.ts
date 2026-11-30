@@ -17,6 +17,7 @@ export const unlimitedRateLimits: RateLimits = {
   login: unlimited,
   register: unlimited,
   refresh: unlimited,
+  search: unlimited,
 };
 
 export function testRateLimitDeps() {

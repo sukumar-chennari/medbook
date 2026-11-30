@@ -5,7 +5,7 @@ A medical appointment and pharmacy platform. Portfolio project: **synthetic data
 Stack: React + TypeScript (Vite), Node.js + Express, MongoDB, Redis + BullMQ, Docker Compose.
 Project plan and rules: [CLAUDE.md](CLAUDE.md). Why things were chosen: [docs/DECISIONS.md](docs/DECISIONS.md).
 
-> Status: **Phase 1 (auth) in progress**. The API has `/health`, register, login, refresh, logout, `/auth/me`, role guards and Swagger docs. Register, login and refresh are rate limited per IP with Redis. Worker and web are placeholders.
+> Status: **Phase 1 (auth) in progress**. The API has `/health`, register, login, refresh, logout, `/auth/me`, role guards and Swagger docs. Register, login and refresh are rate limited per IP with Redis. **Phase 2 (doctors and booking)** has started: doctor search is in. Worker and web are placeholders.
 
 ## Run locally in 5 minutes
 
@@ -25,6 +25,22 @@ Then open:
 - API health: http://localhost:4000/health (expect `"status": "ok"`)
 - API docs (Swagger): http://localhost:4000/docs/ (how it works: [docs/SWAGGER_GUIDE.md](docs/SWAGGER_GUIDE.md))
 - Mongo browser: http://localhost:8081 (login from `.env`)
+
+### Fake data to play with
+
+```bash
+make seed
+```
+
+This creates 1 admin, 8 doctors and 3 patients. It is safe to run again. Every account uses the password `seed-password-123` (development only; the script refuses to run in production).
+
+| Account                    | Role                |
+| -------------------------- | ------------------- |
+| `admin@example.com`        | admin               |
+| `anika.rao@example.com`    | doctor (cardiology) |
+| `asha.patient@example.com` | patient             |
+
+Try it: http://localhost:4000/doctors?q=cardio
 
 Other commands: `make help` lists them (`logs`, `ps`, `seed`, `test`, `restart`, `down`, `reset`).
 
