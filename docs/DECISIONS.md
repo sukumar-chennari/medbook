@@ -135,3 +135,24 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **Chose:** `requireRole` answers 401 if `req.user` is missing, instead of passing the request on.
 - **Why:** if a developer forgets `authenticate` before it, the door stays locked instead of silently open. A test covers it.
 - **Not done yet:** ownership checks ("a patient can only read their own appointments") arrive with appointments in Phase 2.
+
+## 024. Swagger/OpenAPI docs generated from the Zod schemas
+
+- **Chose:** an OpenAPI 3.0.3 document built in `src/docs/openapi.ts`, served as JSON at `/openapi.json` and as Swagger UI (`swagger-ui-express`) at `/docs`. Request bodies are generated with `z.toJSONSchema()` from the same Zod schemas the API validates with (rules, descriptions and examples come from `.meta()`). Paths and responses are written by hand.
+- **Why:** one source of truth for input rules, so docs cannot say "8 characters" while the code says 10. It also satisfies the brief's "publish an OpenAPI spec" so the AI agent (Phase 7) can read the API.
+- **Guard against drift:** `tests/docs.test.ts` fails if the spec is not valid OpenAPI, if a real route is missing from the docs, or if the docs list a route that does not exist. A new endpoint without docs fails CI.
+- **Rejected:** hand-written JSON/YAML only (drifts quickly); `swagger-jsdoc` comments (scatters the docs across route files); `zod-to-openapi` style libraries (another dependency, now that Zod 4 ships `toJSONSchema`).
+- **Details:** Helmet's `upgrade-insecure-requests` directive is dropped for `/docs` only, since some browsers then fail to load the page over http://localhost. The test validator is `@apidevtools/swagger-parser` 10.x, because 13.x is ESM-only and Jest on Node 22 cannot load it.
+- **Open question:** `/docs` is public, also in production. That is normal for a portfolio API and helps recruiters, but could be switched off by an environment flag if the API ever holds real data.
+
+## 025. Tests use the real mongo container inside Docker, a temporary MongoDB outside
+
+- **Found on the first `make up`:** `make test` failed 42 tests inside the container with "There is no official build of MongoDB for Alpine", so `mongodb-memory-server` cannot run in our Alpine images.
+- **Chose:** if `TEST_MONGO_URI` is set (only the api service in `docker-compose.yml` sets it), each test file connects to the real `mongo` container using its own random database `medbook_test_xxxxxxxx` and drops it at the end. Without it (on a Mac without Docker, and in GitHub Actions), tests use the temporary in-memory MongoDB as before. The helper only ever drops a database whose name starts with `medbook_test_`, never the app database.
+- **Why:** both ways run the same 73 tests against a real MongoDB. Inside Docker this is also closer to production.
+- **Rejected:** switching every image from Alpine to Debian (bigger images, only to suit a test tool); skipping database tests in Docker (hides bugs).
+
+## 026. Lesson from the first `make up`: test health checks inside the container
+
+- **Found:** the mongo-express health check used `wget --user/--password`, which this image's minimal `wget` does not support, so Docker marked a working service "unhealthy". Fixed by sending the login as an `Authorization: Basic` header. YAML also needed a block string, because a plain `: ` in text is read as a key/value pair.
+- **Rule:** when a health check is new or changed, run it by hand with `docker exec <container> sh -c '...'` before trusting it.
