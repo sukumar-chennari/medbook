@@ -156,3 +156,51 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 
 - **Found:** the mongo-express health check used `wget --user/--password`, which this image's minimal `wget` does not support, so Docker marked a working service "unhealthy". Fixed by sending the login as an `Authorization: Basic` header. YAML also needed a block string, because a plain `: ` in text is read as a key/value pair.
 - **Rule:** when a health check is new or changed, run it by hand with `docker exec <container> sh -c '...'` before trusting it.
+
+## 027. Rate limiting: a fixed-window counter in Redis, increment and expiry in one Lua script
+
+- **Chose:** per visitor and per endpoint, a Redis counter `rl:<name>:<ip>`. The first hit sets the expiry; later hits only add 1. `INCR` + `PEXPIRE` + `PTTL` run in one Lua script (`src/lib/rate-limit-store.ts`), which Redis executes atomically. Past the limit: 429 `RATE_LIMITED` with `Retry-After`, plus `RateLimit-Limit/Remaining/Reset` headers on every limited response.
+- **Why:** as two separate commands, a crash or interleaved request between `INCR` and `EXPIRE` can leave a counter with no expiry, blocking that visitor forever. The script also has a safety net that repairs a counter without expiry (tested).
+- **Known weakness of a fixed window:** a visitor can use the full limit at the end of one window and again at the start of the next, so up to 2x the limit across a boundary. Acceptable for login at 5 per minute. A sliding window (sorted set) fixes it at more cost and complexity.
+- **Rejected:** `express-rate-limit` + `rate-limit-redis` (one fewer thing to learn, but hides the part we need to explain); `INCR` then `EXPIRE` as two calls (race above).
+- **Blocked requests are cheap:** the limiter runs before the route, so a blocked login never reaches argon2 or the database (a test proves it).
+
+## 028. The limits (in `src/config/rate-limits.ts`)
+
+| Endpoint | Limit            | Reasoning                                                             |
+| -------- | ---------------- | --------------------------------------------------------------------- |
+| login    | 5 / minute / IP  | The brief. Normal people mistype twice. Counts successful logins too. |
+| register | 10 / hour / IP   | Slows mass fake sign-ups.                                             |
+| refresh  | 30 / minute / IP | The web app refreshes about every 15 minutes.                         |
+
+- **Per IP only.** An attacker with many IPs (a botnet) trying one victim's account is not stopped. A second limiter per account would stop it but lets an attacker lock a victim out on purpose. Not done yet.
+- **IPv6:** one person can own a whole /64 of addresses, so IPv6 attackers get many "IPs". Not handled yet (the fix is to count by /64).
+
+## 029. If Redis is down, the limiter FAILS OPEN
+
+- **Chose:** if the store throws, or does not answer within 500 ms, the request goes through and an error is logged (`rate limiter unavailable`). `/health` still reports redis down (503).
+- **Why:** the alternative (fail closed) turns a Redis outage into a total login outage, which is worse than temporarily losing brute-force protection. Interview answer: "availability over protection for login, with loud logging so we notice."
+- **Verified live:** with the redis container stopped, a login worked and `/health` said `redis: down`.
+- **Trade-off to remember:** during an outage an attacker could guess passwords unthrottled. argon2's slowness is the remaining defence.
+
+## 030. The limiter has its own Redis connection with no offline queue
+
+- **Found by experiment:** with the shared connection, a login made while Redis was down waited the full 500 ms timeout, and the command stayed in ioredis's offline queue and was applied when Redis came back (a counter showed 11 instead of 9).
+- **Chose:** a second connection with `enableOfflineQueue: false` for the limiter. After the fix: outage logins answer in 0.07 to 0.17 s, 0 counters replayed, counting resumes at once. (Health checks and future caching keep the normal connection.)
+
+## 031. `TRUST_PROXY_HOPS` must be exact
+
+- **Chose:** `TRUST_PROXY_HOPS` (default 0) sets Express's `trust proxy` to that number. Production behind Nginx will set 1 (Phase 5).
+- **Why:** the limiter blames `req.ip`. With 0 behind a proxy, every user shares the proxy's IP, so one bad visitor blocks everybody. With too many hops (or `true`), an attacker can invent `X-Forwarded-For` and dodge the limit. A test proves that a faked header is ignored when no proxy is trusted.
+
+## 032. How the limiter is tested
+
+- **Logic** (limit, headers, reset, separate counters, IP handling, fail open): `tests/rate-limit.test.ts` with an in-memory fake store and a clock the test controls. Fast, no Redis.
+- **Real Redis behaviour** (atomic counting under 50 simultaneous hits, expiry, the stuck-counter repair): `tests/rate-limit.redis.test.ts`. It needs `TEST_REDIS_URL`, set by `docker-compose.yml` (database 15) and by the CI workflow (a Redis service). On a laptop without Redis the file is skipped, so a plain `npm test` there shows 6 skipped tests.
+- **On the real routes** (6th login blocked even with the right password, no hashing when blocked, per-route independence): `tests/auth.ratelimit.test.ts`.
+
+## 033. Known issue: live reload does not work in Docker on this Mac
+
+- **Found:** after editing `src/index.ts` the container saw the new file, but `tsx watch` never restarted the API (uptime kept growing). File-change events do not pass through Docker Desktop's file sharing here.
+- **Workaround:** `make restart` (restarts api and worker, which load the mounted source). `make up` also rebuilds.
+- **Possible fix later:** a polling watcher (for example `nodemon --legacy-watch`). It adds a dev dependency, so it needs a decision first.

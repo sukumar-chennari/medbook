@@ -1,6 +1,6 @@
 COMPOSE = docker compose -f infra/docker-compose.yml --env-file .env
 
-.PHONY: help up down logs ps seed test lint reset check-env
+.PHONY: help up down restart logs ps seed test lint reset check-env
 
 help: ## Show the available commands
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-8s %s\n", $$1, $$2}'
@@ -17,6 +17,9 @@ up: check-env ## Build and start everything, wait until healthy
 
 down: check-env ## Stop everything (data is kept)
 	$(COMPOSE) down
+
+restart: check-env ## Restart api and worker so they load your code changes
+	$(COMPOSE) restart api worker
 
 logs: check-env ## Follow logs from all services
 	$(COMPOSE) logs -f --tail=100

@@ -66,6 +66,39 @@ const refreshCookieHeader: Json = {
   },
 };
 
+// The "slow down" answer, shared by every rate-limited endpoint. `rule` says what the limit is.
+function rateLimited(rule: string): Json {
+  return {
+    description: `Too many requests from this IP address. Limit: ${rule}. Wait \`Retry-After\` seconds.`,
+    headers: {
+      'Retry-After': {
+        description: 'Seconds until you may try again',
+        schema: { type: 'integer' },
+      },
+      'RateLimit-Limit': {
+        description: 'Requests allowed per window',
+        schema: { type: 'integer' },
+      },
+      'RateLimit-Remaining': {
+        description: 'Requests left in this window',
+        schema: { type: 'integer' },
+      },
+      'RateLimit-Reset': {
+        description: 'Seconds until the window resets',
+        schema: { type: 'integer' },
+      },
+    },
+    content: {
+      'application/json': {
+        schema: ref('ErrorResponse'),
+        example: {
+          error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again in 42 seconds' },
+        },
+      },
+    },
+  };
+}
+
 export function buildOpenApiSpec(): Json {
   return {
     openapi: '3.0.3',
@@ -83,6 +116,11 @@ export function buildOpenApiSpec(): Json {
         '',
         'The refresh token is an httpOnly cookie. Your browser sends it to `/auth/refresh` and ' +
           '`/auth/logout` automatically, so those two work in this page after logging in.',
+        '',
+        '### Rate limits',
+        'Register, login and refresh are limited per IP address (login: 5 per minute). Past the ' +
+          'limit you get **429** with a `Retry-After` header. Trying Swagger "Execute" on login ' +
+          'six times in a minute will show it.',
         '',
         '### Errors',
         'Every error has the same shape: `{ "error": { "code", "message", "details?" } }`. ' +
@@ -129,6 +167,7 @@ export function buildOpenApiSpec(): Json {
             '409': errorResponse('That email is already registered', {
               emailTaken: ['EMAIL_TAKEN', 'An account with this email already exists'],
             }),
+            '429': rateLimited('10 registrations per hour per IP address'),
           },
         },
       },
@@ -150,6 +189,7 @@ export function buildOpenApiSpec(): Json {
             '401': errorResponse('Wrong email or password', {
               invalidCredentials: ['INVALID_CREDENTIALS', 'Incorrect email or password'],
             }),
+            '429': rateLimited('5 login attempts per minute per IP address (right or wrong)'),
           },
         },
       },
@@ -171,6 +211,7 @@ export function buildOpenApiSpec(): Json {
               noCookie: ['NO_REFRESH_TOKEN', 'Please log in'],
               invalid: ['INVALID_REFRESH_TOKEN', 'Session is no longer valid. Please log in again'],
             }),
+            '429': rateLimited('30 refreshes per minute per IP address'),
           },
         },
       },

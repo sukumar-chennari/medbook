@@ -1,7 +1,7 @@
 import pino from 'pino';
 import request from 'supertest';
 import { createApp } from '../../src/app';
-import { testAuthConfig } from './config';
+import { testAuthConfig, testRateLimitDeps } from './config';
 
 export const account = {
   name: 'Asha Patient',
@@ -15,6 +15,7 @@ export function buildApp() {
     corsOrigin: 'http://localhost:5173',
     healthChecks: {},
     auth: testAuthConfig,
+    ...testRateLimitDeps(),
   });
 }
 

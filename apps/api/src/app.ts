@@ -5,8 +5,11 @@ import helmet from 'helmet';
 import pinoHttp from 'pino-http';
 import swaggerUi from 'swagger-ui-express';
 import { buildOpenApiSpec } from './docs/openapi';
+import type { RateLimits } from './config/rate-limits';
 import type { Logger } from './lib/logger';
+import type { RateLimitStore } from './lib/rate-limit-store';
 import { errorHandler } from './middleware/error-handler';
+import { rateLimit } from './middleware/rate-limit';
 import { createAuthRouter } from './routes/auth';
 import { healthRouter, type HealthChecks } from './routes/health';
 import type { AuthConfig } from './services/token.service';
@@ -16,12 +19,30 @@ export interface AppDeps {
   corsOrigin: string;
   healthChecks: HealthChecks;
   auth: AuthConfig;
+  rateLimitStore: RateLimitStore;
+  rateLimits: RateLimits;
+  // How many proxies (like Nginx) sit between the internet and this app. 0 = none.
+  trustProxyHops?: number;
 }
 
 // The app is built from "ingredients" passed in. Tests hand in fake ones,
 // so they run without a real database.
-export function createApp({ logger, corsOrigin, healthChecks, auth }: AppDeps): Express {
+export function createApp({
+  logger,
+  corsOrigin,
+  healthChecks,
+  auth,
+  rateLimitStore,
+  rateLimits,
+  trustProxyHops = 0,
+}: AppDeps): Express {
   const app = express();
+
+  // Needed so req.ip is the real visitor and not the proxy. Set it to the EXACT number of
+  // proxies in front of us: too low means everyone shares the proxy's IP (one bad visitor
+  // blocks everybody); too high or "true" lets an attacker fake their IP with a header and
+  // dodge the limiter.
+  if (trustProxyHops > 0) app.set('trust proxy', trustProxyHops);
 
   app.use(helmet()); // safe default security headers
   app.use(cors({ origin: corsOrigin, credentials: true }));
@@ -51,7 +72,16 @@ export function createApp({ logger, corsOrigin, healthChecks, auth }: AppDeps): 
   );
 
   app.use('/health', healthRouter(healthChecks));
-  app.use('/auth', createAuthRouter(auth));
+  const limiter = (name: keyof RateLimits) =>
+    rateLimit({ store: rateLimitStore, name, ...rateLimits[name] });
+  app.use(
+    '/auth',
+    createAuthRouter(auth, {
+      register: limiter('register'),
+      login: limiter('login'),
+      refresh: limiter('refresh'),
+    }),
+  );
 
   app.use((_req, res) => {
     res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route not found' } });

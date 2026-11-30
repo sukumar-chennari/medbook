@@ -16,6 +16,9 @@ const envSchema = z.object({
   ACCESS_TOKEN_TTL_MINUTES: z.coerce.number().int().positive().default(15),
   // Refresh token: long life, used only to get a new access token.
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(7),
+  // How many proxies (Nginx...) stand in front of the API. 0 on a laptop, 1 behind Nginx.
+  // Must be exact: it decides which IP address the rate limiter blames.
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
 });
 
 export type Env = z.infer<typeof envSchema>;
