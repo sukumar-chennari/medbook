@@ -5,7 +5,7 @@ A medical appointment and pharmacy platform. Portfolio project: **synthetic data
 Stack: React + TypeScript (Vite), Node.js + Express, MongoDB, Redis + BullMQ, Docker Compose.
 Project plan and rules: [CLAUDE.md](CLAUDE.md). Why things were chosen: [docs/DECISIONS.md](docs/DECISIONS.md).
 
-> Status: **Phase 0 (foundation)**. API has `/health`; worker and web are placeholders.
+> Status: **Phase 1 (auth) in progress**. The API has `/health`, register, login, refresh, logout, `/auth/me`, role guards and Swagger docs. Register, login and refresh are rate limited per IP with Redis. Worker and web are placeholders.
 
 ## Run locally in 5 minutes
 
@@ -23,9 +23,14 @@ Then open:
 
 - Web: http://localhost:5173
 - API health: http://localhost:4000/health (expect `"status": "ok"`)
+- API docs (Swagger): http://localhost:4000/docs/ (how it works: [docs/SWAGGER_GUIDE.md](docs/SWAGGER_GUIDE.md))
 - Mongo browser: http://localhost:8081 (login from `.env`)
 
-Other commands: `make help` lists them (`logs`, `ps`, `seed`, `test`, `down`, `reset`).
+Other commands: `make help` lists them (`logs`, `ps`, `seed`, `test`, `restart`, `down`, `reset`).
+
+After you change API or worker code, run `make restart`. Automatic reload does not work through Docker Desktop's file sharing on a Mac (decision 033).
+
+`make test` runs all tests inside Docker against the real MongoDB and Redis containers. `npm test` on your own machine uses a temporary MongoDB and skips the tests that need a real Redis.
 
 ### Without Docker (only for lint, type checks, unit tests)
 

@@ -1,0 +1,321 @@
+import { z } from 'zod';
+import { USER_ROLES } from '../models/user';
+import { loginSchema, registerSchema } from '../schemas/auth';
+
+// The OpenAPI document: a machine-readable description of every endpoint.
+// Swagger UI turns it into the page at /docs, and later the AI agent can read it too.
+//
+// The request bodies are generated from the same Zod schemas the API validates with,
+// so the docs cannot say "8 characters" while the code says 10.
+// Everything else (paths, responses) is written by hand below. A test checks that
+// every real route is listed here, so a new endpoint without docs fails CI.
+
+type Json = Record<string, unknown>;
+
+const ref = (name: string): Json => ({ $ref: `#/components/schemas/${name}` });
+const jsonBody = (schema: Json): Json => ({ content: { 'application/json': { schema } } });
+
+// Zod turns the schema into JSON Schema. The email format is lost through .pipe(), so put it back.
+function fromZod(schema: z.ZodType): Json {
+  const json = z.toJSONSchema(schema, { target: 'openapi-3.0', io: 'input' }) as Json;
+  const properties = json.properties as Record<string, Json> | undefined;
+  if (properties?.email) properties.email.format = 'email';
+  return json;
+}
+
+// One reusable way to describe an error response, with example codes.
+function errorResponse(description: string, examples: Record<string, [string, string]>): Json {
+  return {
+    description,
+    content: {
+      'application/json': {
+        schema: ref('ErrorResponse'),
+        examples: Object.fromEntries(
+          Object.entries(examples).map(([name, [code, message]]) => [
+            name,
+            { value: { error: { code, message } } },
+          ]),
+        ),
+      },
+    },
+  };
+}
+
+const validationError: Json = {
+  description: 'The input is invalid. `details` names each wrong field (never its value).',
+  content: {
+    'application/json': {
+      schema: ref('ErrorResponse'),
+      example: {
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Invalid input',
+          details: [{ field: 'password', message: 'Password must be at least 8 characters' }],
+        },
+      },
+    },
+  },
+};
+
+const refreshCookieHeader: Json = {
+  'Set-Cookie': {
+    description:
+      'Sets `refresh_token`: httpOnly, SameSite=Strict, Path=/auth (Secure in production). ' +
+      'The browser stores it and sends it back to /auth/refresh and /auth/logout by itself.',
+    schema: { type: 'string' },
+  },
+};
+
+// The "slow down" answer, shared by every rate-limited endpoint. `rule` says what the limit is.
+function rateLimited(rule: string): Json {
+  return {
+    description: `Too many requests from this IP address. Limit: ${rule}. Wait \`Retry-After\` seconds.`,
+    headers: {
+      'Retry-After': {
+        description: 'Seconds until you may try again',
+        schema: { type: 'integer' },
+      },
+      'RateLimit-Limit': {
+        description: 'Requests allowed per window',
+        schema: { type: 'integer' },
+      },
+      'RateLimit-Remaining': {
+        description: 'Requests left in this window',
+        schema: { type: 'integer' },
+      },
+      'RateLimit-Reset': {
+        description: 'Seconds until the window resets',
+        schema: { type: 'integer' },
+      },
+    },
+    content: {
+      'application/json': {
+        schema: ref('ErrorResponse'),
+        example: {
+          error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again in 42 seconds' },
+        },
+      },
+    },
+  };
+}
+
+export function buildOpenApiSpec(): Json {
+  return {
+    openapi: '3.0.3',
+    info: {
+      title: 'MedBook API',
+      version: '0.1.0',
+      description: [
+        'Medical appointment and pharmacy platform. Portfolio project, **synthetic data only**.',
+        '',
+        '### How to try the protected endpoints',
+        '1. Call **POST /auth/register**, then **POST /auth/login**.',
+        '2. Copy the `accessToken` from the login response.',
+        '3. Click **Authorize** (top right), paste the token, and confirm.',
+        '4. Now **GET /auth/me** works. The access token lives 15 minutes.',
+        '',
+        'The refresh token is an httpOnly cookie. Your browser sends it to `/auth/refresh` and ' +
+          '`/auth/logout` automatically, so those two work in this page after logging in.',
+        '',
+        '### Rate limits',
+        'Register, login and refresh are limited per IP address (login: 5 per minute). Past the ' +
+          'limit you get **429** with a `Retry-After` header. Trying Swagger "Execute" on login ' +
+          'six times in a minute will show it.',
+        '',
+        '### Errors',
+        'Every error has the same shape: `{ "error": { "code", "message", "details?" } }`. ' +
+          'Switch on `code`, not on the message. **401** means "we do not know who you are"; ' +
+          '**403** means "we know who you are, and this is not allowed".',
+      ].join('\n'),
+    },
+    servers: [{ url: '/', description: 'This server' }],
+    tags: [
+      { name: 'Health', description: 'Is the service and its dependencies up?' },
+      { name: 'Auth', description: 'Register, log in, refresh, log out, who am I' },
+    ],
+    paths: {
+      '/health': {
+        get: {
+          tags: ['Health'],
+          summary: 'Health check',
+          description:
+            'Pings MongoDB and Redis. Returns 503 if any dependency is down, so Docker, ' +
+            'load balancers and uptime monitors know not to send traffic here.',
+          responses: {
+            '200': {
+              description: 'Everything is up',
+              ...jsonBody(ref('HealthResponse')),
+            },
+            '503': {
+              description: 'At least one dependency is down',
+              ...jsonBody(ref('HealthResponse')),
+            },
+          },
+        },
+      },
+      '/auth/register': {
+        post: {
+          tags: ['Auth'],
+          summary: 'Create a patient account',
+          description:
+            'The role is always `patient`. Any `role` sent by the client is ignored. ' +
+            'Doctors and admins are created by an admin or the seed script.',
+          requestBody: { required: true, ...jsonBody(ref('RegisterRequest')) },
+          responses: {
+            '201': { description: 'Account created', ...jsonBody(ref('UserResponse')) },
+            '400': validationError,
+            '409': errorResponse('That email is already registered', {
+              emailTaken: ['EMAIL_TAKEN', 'An account with this email already exists'],
+            }),
+            '429': rateLimited('10 registrations per hour per IP address'),
+          },
+        },
+      },
+      '/auth/login': {
+        post: {
+          tags: ['Auth'],
+          summary: 'Log in',
+          description:
+            'Returns a 15 minute access token in the body and sets the refresh token as an ' +
+            'httpOnly cookie. A wrong password and an unknown email give the identical 401.',
+          requestBody: { required: true, ...jsonBody(ref('LoginRequest')) },
+          responses: {
+            '200': {
+              description: 'Logged in',
+              headers: refreshCookieHeader,
+              ...jsonBody(ref('AuthResponse')),
+            },
+            '400': validationError,
+            '401': errorResponse('Wrong email or password', {
+              invalidCredentials: ['INVALID_CREDENTIALS', 'Incorrect email or password'],
+            }),
+            '429': rateLimited('5 login attempts per minute per IP address (right or wrong)'),
+          },
+        },
+      },
+      '/auth/refresh': {
+        post: {
+          tags: ['Auth'],
+          summary: 'Swap the refresh token for a new access token',
+          description:
+            'No body: uses the `refresh_token` cookie. Each refresh token works **once**; ' +
+            'the response sets a new one. If an already used token is presented again, the whole ' +
+            'login session is cancelled (theft detection) and the user must log in again.',
+          responses: {
+            '200': {
+              description: 'New access token and a new refresh cookie',
+              headers: refreshCookieHeader,
+              ...jsonBody(ref('AuthResponse')),
+            },
+            '401': errorResponse('No cookie, or the token is unknown, expired, used or cancelled', {
+              noCookie: ['NO_REFRESH_TOKEN', 'Please log in'],
+              invalid: ['INVALID_REFRESH_TOKEN', 'Session is no longer valid. Please log in again'],
+            }),
+            '429': rateLimited('30 refreshes per minute per IP address'),
+          },
+        },
+      },
+      '/auth/logout': {
+        post: {
+          tags: ['Auth'],
+          summary: 'Log out',
+          description:
+            'Cancels the refresh token and clears the cookie. Always answers 204, even with no ' +
+            'cookie. The current access token keeps working until it expires (up to 15 minutes).',
+          responses: { '204': { description: 'Logged out' } },
+        },
+      },
+      '/auth/me': {
+        get: {
+          tags: ['Auth'],
+          summary: 'Who am I?',
+          description: 'Returns the logged-in user. Needs a valid access token.',
+          security: [{ bearerAuth: [] }],
+          responses: {
+            '200': { description: 'The current user', ...jsonBody(ref('UserResponse')) },
+            '401': errorResponse('Missing, invalid or expired token, or the account is gone', {
+              noToken: ['NO_TOKEN', 'Send an access token as "Authorization: Bearer <token>"'],
+              expired: ['TOKEN_EXPIRED', 'Access token has expired'],
+              invalid: ['INVALID_TOKEN', 'Access token is invalid'],
+            }),
+          },
+        },
+      },
+    },
+    components: {
+      securitySchemes: {
+        bearerAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+          description: 'The `accessToken` from /auth/login or /auth/refresh. Valid for 15 minutes.',
+        },
+      },
+      schemas: {
+        RegisterRequest: fromZod(registerSchema),
+        LoginRequest: fromZod(loginSchema),
+        User: {
+          type: 'object',
+          required: ['id', 'name', 'email', 'role', 'createdAt'],
+          properties: {
+            id: { type: 'string', example: '65f1c0a8e4b0a1b2c3d4e5f6' },
+            name: { type: 'string', example: 'Asha Patient' },
+            email: { type: 'string', format: 'email', example: 'asha@example.com' },
+            role: { type: 'string', enum: [...USER_ROLES], example: 'patient' },
+            createdAt: { type: 'string', format: 'date-time' },
+          },
+        },
+        UserResponse: {
+          type: 'object',
+          required: ['user'],
+          properties: { user: ref('User') },
+        },
+        AuthResponse: {
+          type: 'object',
+          required: ['user', 'accessToken'],
+          properties: {
+            user: ref('User'),
+            accessToken: {
+              type: 'string',
+              description: 'JWT, valid for 15 minutes. Send as `Authorization: Bearer <token>`.',
+            },
+          },
+        },
+        ErrorResponse: {
+          type: 'object',
+          required: ['error'],
+          properties: {
+            error: {
+              type: 'object',
+              required: ['code', 'message'],
+              properties: {
+                code: { type: 'string', example: 'VALIDATION_ERROR' },
+                message: { type: 'string' },
+                details: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: { field: { type: 'string' }, message: { type: 'string' } },
+                  },
+                },
+              },
+            },
+          },
+        },
+        HealthResponse: {
+          type: 'object',
+          required: ['status', 'uptimeSeconds', 'dependencies'],
+          properties: {
+            status: { type: 'string', enum: ['ok', 'degraded'] },
+            uptimeSeconds: { type: 'integer', example: 120 },
+            dependencies: {
+              type: 'object',
+              additionalProperties: { type: 'string', enum: ['up', 'down'] },
+              example: { mongo: 'up', redis: 'up' },
+            },
+          },
+        },
+      },
+    },
+  };
+}

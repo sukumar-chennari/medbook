@@ -4,7 +4,6 @@ const valid = {
   MONGO_URI: 'mongodb://x',
   REDIS_URL: 'redis://y',
   JWT_ACCESS_SECRET: 'a'.repeat(32),
-  JWT_REFRESH_SECRET: 'b'.repeat(32),
 };
 
 describe('loadEnv', () => {
@@ -16,6 +15,7 @@ describe('loadEnv', () => {
     expect(env.LOG_LEVEL).toBe('info');
     expect(env.ACCESS_TOKEN_TTL_MINUTES).toBe(15);
     expect(env.REFRESH_TOKEN_TTL_DAYS).toBe(7);
+    expect(env.TRUST_PROXY_HOPS).toBe(0);
   });
 
   it('throws when a required variable is missing, naming it but not leaking values', () => {

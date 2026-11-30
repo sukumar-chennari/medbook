@@ -1,20 +1,48 @@
+import cookieParser from 'cookie-parser';
 import cors from 'cors';
-import express, { type ErrorRequestHandler, type Express } from 'express';
+import express, { type Express } from 'express';
 import helmet from 'helmet';
 import pinoHttp from 'pino-http';
+import swaggerUi from 'swagger-ui-express';
+import { buildOpenApiSpec } from './docs/openapi';
+import type { RateLimits } from './config/rate-limits';
 import type { Logger } from './lib/logger';
+import type { RateLimitStore } from './lib/rate-limit-store';
+import { errorHandler } from './middleware/error-handler';
+import { rateLimit } from './middleware/rate-limit';
+import { createAuthRouter } from './routes/auth';
 import { healthRouter, type HealthChecks } from './routes/health';
+import type { AuthConfig } from './services/token.service';
 
 export interface AppDeps {
   logger: Logger;
   corsOrigin: string;
   healthChecks: HealthChecks;
+  auth: AuthConfig;
+  rateLimitStore: RateLimitStore;
+  rateLimits: RateLimits;
+  // How many proxies (like Nginx) sit between the internet and this app. 0 = none.
+  trustProxyHops?: number;
 }
 
 // The app is built from "ingredients" passed in. Tests hand in fake ones,
 // so they run without a real database.
-export function createApp({ logger, corsOrigin, healthChecks }: AppDeps): Express {
+export function createApp({
+  logger,
+  corsOrigin,
+  healthChecks,
+  auth,
+  rateLimitStore,
+  rateLimits,
+  trustProxyHops = 0,
+}: AppDeps): Express {
   const app = express();
+
+  // Needed so req.ip is the real visitor and not the proxy. Set it to the EXACT number of
+  // proxies in front of us: too low means everyone shares the proxy's IP (one bad visitor
+  // blocks everybody); too high or "true" lets an attacker fake their IP with a header and
+  // dodge the limiter.
+  if (trustProxyHops > 0) app.set('trust proxy', trustProxyHops);
 
   app.use(helmet()); // safe default security headers
   app.use(cors({ origin: corsOrigin, credentials: true }));
@@ -25,20 +53,41 @@ export function createApp({ logger, corsOrigin, healthChecks }: AppDeps): Expres
     }),
   );
   app.use(express.json({ limit: '100kb' }));
+  app.use(cookieParser()); // fills req.cookies
+
+  // API documentation. /openapi.json is the machine-readable spec; /docs is the Swagger page.
+  const spec = buildOpenApiSpec();
+  app.get('/openapi.json', (_req, res) => void res.json(spec));
+  app.use(
+    '/docs',
+    // Helmet's default policy adds "upgrade-insecure-requests", which makes some browsers
+    // try https:// for the page's own files and fail on http://localhost. Only the docs
+    // page drops that one directive; every other route keeps helmet's full defaults.
+    helmet.contentSecurityPolicy({
+      useDefaults: true,
+      directives: { 'upgrade-insecure-requests': null },
+    }),
+    swaggerUi.serve,
+    swaggerUi.setup(spec, { customSiteTitle: 'MedBook API docs' }),
+  );
 
   app.use('/health', healthRouter(healthChecks));
+  const limiter = (name: keyof RateLimits) =>
+    rateLimit({ store: rateLimitStore, name, ...rateLimits[name] });
+  app.use(
+    '/auth',
+    createAuthRouter(auth, {
+      register: limiter('register'),
+      login: limiter('login'),
+      refresh: limiter('refresh'),
+    }),
+  );
 
   app.use((_req, res) => {
     res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route not found' } });
   });
 
-  // Express 5 sends errors from async handlers here automatically.
-  const onError: ErrorRequestHandler = (err, req, res, next) => {
-    if (res.headersSent) return next(err);
-    req.log.error({ err }, 'unhandled error');
-    res.status(500).json({ error: { code: 'INTERNAL', message: 'Something went wrong' } });
-  };
-  app.use(onError);
+  app.use(errorHandler); // must be last
 
   return app;
 }

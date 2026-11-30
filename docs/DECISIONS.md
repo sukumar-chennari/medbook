@@ -62,7 +62,145 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **Quirk:** the MongoDB driver loads Node's `os` with a dynamic `import()`, which Jest's sandbox cannot do, so the driver sent an empty handshake and the server rejected it. `tests/helpers/db.ts` passes `runtimeAdapters: { os }` to fix it. Tests only, not production code.
 - **Not covered:** Redis-based tests (rate limiter) need a real Redis; they come after Docker works.
 
-## 011. Two JWT secrets, validated at startup
+## 011. JWT secret validated at startup (the second secret was dropped, see 015)
 
 - **Chose:** separate `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET`, each at least 32 characters, checked by Zod when the API starts.
 - **Why:** leaking one does not compromise the other, and a weak secret stops the server instead of silently weakening security.
+
+## 012. Register: let the database decide on duplicate emails
+
+- **Chose:** try to save, and turn MongoDB's duplicate-key error (code 11000) into a 409 `EMAIL_TAKEN`.
+- **Why:** "check if the email exists, then save" leaves a gap where two simultaneous requests both pass the check. The unique index has no gap. A test fires two registrations at once and expects exactly one 201 and one 409.
+- **Trade-off:** a 409 tells a stranger whether an email is registered (user enumeration). Accepted for friendlier sign-up; login errors will stay vague, and rate limiting (Redis) will slow guessing.
+
+## 013. One error shape for the whole API
+
+- **Chose:** every error is `{ "error": { "code", "message", "details?" } }`, built in `middleware/error-handler.ts` from `ZodError`, `AppError` or unknown errors.
+- **Why:** the web app can switch on `code`, validation errors name fields but never echo values (a value could be a password), and unknown errors return a generic 500 while the real cause goes to the logs.
+
+## 014. Role is never read from the client
+
+- **Chose:** the register schema has no `role` field. Zod drops unknown keys, and the model default (`patient`) applies. Doctors and admins will be created by an admin or the seed script.
+- **Why:** prevents privilege escalation. A test sends `role: "admin"` and expects a patient.
+
+## 015. Refresh tokens are random values stored hashed in MongoDB (not JWTs, not Redis)
+
+- **Chose:** the refresh token is 32 random bytes. We store its SHA-256 hash in a `refreshtokens` collection (with `userId`, `family`, `expiresAt`, `revokedAt`). A TTL index deletes expired ones automatically. This replaces the second secret from decision 011, so `JWT_REFRESH_SECRET` was removed.
+- **Why:** validity is decided by a database lookup anyway (we need it for rotation and logout), so signing adds nothing. A random token cannot be forged, and a leaked database holds only hashes. Mongo is durable, so a Redis restart cannot log everyone out or un-revoke tokens, and it needs no Docker to test.
+- **Rejected:** a refresh JWT (extra secret and more to explain for no gain); Redis as the store (the brief allows it, but Redis becomes a dependency of login, and we cannot test it yet). Redis stays for rate limiting, and can be revisited for a fast revoked-token check.
+- **Why SHA-256 and not argon2:** the token is long and random, so there is nothing to brute-force. Slow hashing is for human-chosen passwords.
+
+## 016. Login errors are deliberately vague and equally slow
+
+- **Chose:** "no such email" and "wrong password" return the identical 401 `INVALID_CREDENTIALS`, and the server always runs one argon2 check (against a throwaway hash when the email is unknown).
+- **Why:** identical messages stop an attacker learning which emails exist, and equal timing stops them learning it by stopwatch. Registration still reveals duplicates (decision 012), a known trade-off.
+
+## 017. Cookie and token delivery
+
+- **Chose:** access token in the JSON body (kept in memory by the web app, sent as `Authorization: Bearer`); refresh token only in an `httpOnly`, `SameSite=Strict`, `Path=/auth` cookie, `Secure` in production.
+- **Why:** an XSS bug cannot read the refresh token, other sites cannot trigger it, and the browser does not send it on ordinary API calls.
+
+## 018. Refresh rotation with reuse detection
+
+- **Chose:** every refresh token works once. `/auth/refresh` claims it with a single atomic `findOneAndUpdate` (unused and unexpired, mark used), then issues a new token in the same family. If a token that was already used comes back, the whole family is cancelled.
+- **Why:** a real user always holds the newest token, so an old one reappearing means a copy exists. Cancelling the family cuts the thief off (and logs the real user out, who just logs in again). The atomic claim means two simultaneous requests with the same token cannot both win.
+- **Known trade-off:** two browser tabs refreshing in the same instant look like reuse and log the user out. The web app (Phase 3) should refresh from one place. A short "grace window" could be added later if it hurts in practice.
+- **Role and deletion take effect at refresh:** the user is re-read from the database, so a role change or deleted account applies within one access-token lifetime (15 min).
+- **TODO (audit log phase):** record reuse detection as a security event. Today it is silent.
+
+## 019. Logout always answers 204
+
+- **Chose:** logout cancels the token's family and clears the cookie, and succeeds even with no cookie or an unknown token.
+- **Why:** it never reveals whether a token was real, and repeating it is harmless.
+- **Limit to remember:** the current access token still works until it expires (up to 15 min). That is the price of stateless access tokens, and why they are short.
+
+## 020. Retry when the in-memory MongoDB picks a busy port
+
+- **Chose:** `startTestDb` retries up to 5 times.
+- **Why:** parallel test files each start a temporary mongod and occasionally pick the same random port ("Port already in use"). It failed once in a full run, and passed 5 runs in a row after the fix.
+
+## 021. Access tokens are checked by signature and expiry only, with the algorithm pinned
+
+- **Chose:** `authenticate` verifies the JWT with `algorithms: ['HS256']`, then checks that `sub` is a string and `role` is one of our roles. No database lookup per request.
+- **Why:** this is what makes access tokens fast and the API stateless. Pinning the algorithm blocks "alg: none" and algorithm-swap forgeries; tests cover both, plus a tampered payload and a foreign secret.
+- **Trade-off:** the role inside a token can be up to 15 minutes old (see 018), and a logged-out user's access token works until it expires (see 019). A Redis denylist checked per request would give instant revocation, at the cost of one lookup per request. Not needed yet.
+
+## 022. 401 vs 403, and a separate TOKEN_EXPIRED code
+
+- **Chose:** 401 means "we don't know who you are" (no, bad or expired token); 403 means "we know who you are and this is not allowed". Expiry returns `TOKEN_EXPIRED`, other token problems `INVALID_TOKEN`.
+- **Why:** the web app must react differently: on `TOKEN_EXPIRED` it silently calls `/auth/refresh` and retries; on `INVALID_TOKEN` or 403 it does not.
+
+## 023. requireRole fails closed
+
+- **Chose:** `requireRole` answers 401 if `req.user` is missing, instead of passing the request on.
+- **Why:** if a developer forgets `authenticate` before it, the door stays locked instead of silently open. A test covers it.
+- **Not done yet:** ownership checks ("a patient can only read their own appointments") arrive with appointments in Phase 2.
+
+## 024. Swagger/OpenAPI docs generated from the Zod schemas
+
+- **Chose:** an OpenAPI 3.0.3 document built in `src/docs/openapi.ts`, served as JSON at `/openapi.json` and as Swagger UI (`swagger-ui-express`) at `/docs`. Request bodies are generated with `z.toJSONSchema()` from the same Zod schemas the API validates with (rules, descriptions and examples come from `.meta()`). Paths and responses are written by hand.
+- **Why:** one source of truth for input rules, so docs cannot say "8 characters" while the code says 10. It also satisfies the brief's "publish an OpenAPI spec" so the AI agent (Phase 7) can read the API.
+- **Guard against drift:** `tests/docs.test.ts` fails if the spec is not valid OpenAPI, if a real route is missing from the docs, or if the docs list a route that does not exist. A new endpoint without docs fails CI.
+- **Rejected:** hand-written JSON/YAML only (drifts quickly); `swagger-jsdoc` comments (scatters the docs across route files); `zod-to-openapi` style libraries (another dependency, now that Zod 4 ships `toJSONSchema`).
+- **Details:** Helmet's `upgrade-insecure-requests` directive is dropped for `/docs` only, since some browsers then fail to load the page over http://localhost. The test validator is `@apidevtools/swagger-parser` 10.x, because 13.x is ESM-only and Jest on Node 22 cannot load it.
+- **Open question:** `/docs` is public, also in production. That is normal for a portfolio API and helps recruiters, but could be switched off by an environment flag if the API ever holds real data.
+
+## 025. Tests use the real mongo container inside Docker, a temporary MongoDB outside
+
+- **Found on the first `make up`:** `make test` failed 42 tests inside the container with "There is no official build of MongoDB for Alpine", so `mongodb-memory-server` cannot run in our Alpine images.
+- **Chose:** if `TEST_MONGO_URI` is set (only the api service in `docker-compose.yml` sets it), each test file connects to the real `mongo` container using its own random database `medbook_test_xxxxxxxx` and drops it at the end. Without it (on a Mac without Docker, and in GitHub Actions), tests use the temporary in-memory MongoDB as before. The helper only ever drops a database whose name starts with `medbook_test_`, never the app database.
+- **Why:** both ways run the same 73 tests against a real MongoDB. Inside Docker this is also closer to production.
+- **Rejected:** switching every image from Alpine to Debian (bigger images, only to suit a test tool); skipping database tests in Docker (hides bugs).
+
+## 026. Lesson from the first `make up`: test health checks inside the container
+
+- **Found:** the mongo-express health check used `wget --user/--password`, which this image's minimal `wget` does not support, so Docker marked a working service "unhealthy". Fixed by sending the login as an `Authorization: Basic` header. YAML also needed a block string, because a plain `: ` in text is read as a key/value pair.
+- **Rule:** when a health check is new or changed, run it by hand with `docker exec <container> sh -c '...'` before trusting it.
+
+## 027. Rate limiting: a fixed-window counter in Redis, increment and expiry in one Lua script
+
+- **Chose:** per visitor and per endpoint, a Redis counter `rl:<name>:<ip>`. The first hit sets the expiry; later hits only add 1. `INCR` + `PEXPIRE` + `PTTL` run in one Lua script (`src/lib/rate-limit-store.ts`), which Redis executes atomically. Past the limit: 429 `RATE_LIMITED` with `Retry-After`, plus `RateLimit-Limit/Remaining/Reset` headers on every limited response.
+- **Why:** as two separate commands, a crash or interleaved request between `INCR` and `EXPIRE` can leave a counter with no expiry, blocking that visitor forever. The script also has a safety net that repairs a counter without expiry (tested).
+- **Known weakness of a fixed window:** a visitor can use the full limit at the end of one window and again at the start of the next, so up to 2x the limit across a boundary. Acceptable for login at 5 per minute. A sliding window (sorted set) fixes it at more cost and complexity.
+- **Rejected:** `express-rate-limit` + `rate-limit-redis` (one fewer thing to learn, but hides the part we need to explain); `INCR` then `EXPIRE` as two calls (race above).
+- **Blocked requests are cheap:** the limiter runs before the route, so a blocked login never reaches argon2 or the database (a test proves it).
+
+## 028. The limits (in `src/config/rate-limits.ts`)
+
+| Endpoint | Limit            | Reasoning                                                             |
+| -------- | ---------------- | --------------------------------------------------------------------- |
+| login    | 5 / minute / IP  | The brief. Normal people mistype twice. Counts successful logins too. |
+| register | 10 / hour / IP   | Slows mass fake sign-ups.                                             |
+| refresh  | 30 / minute / IP | The web app refreshes about every 15 minutes.                         |
+
+- **Per IP only.** An attacker with many IPs (a botnet) trying one victim's account is not stopped. A second limiter per account would stop it but lets an attacker lock a victim out on purpose. Not done yet.
+- **IPv6:** one person can own a whole /64 of addresses, so IPv6 attackers get many "IPs". Not handled yet (the fix is to count by /64).
+
+## 029. If Redis is down, the limiter FAILS OPEN
+
+- **Chose:** if the store throws, or does not answer within 500 ms, the request goes through and an error is logged (`rate limiter unavailable`). `/health` still reports redis down (503).
+- **Why:** the alternative (fail closed) turns a Redis outage into a total login outage, which is worse than temporarily losing brute-force protection. Interview answer: "availability over protection for login, with loud logging so we notice."
+- **Verified live:** with the redis container stopped, a login worked and `/health` said `redis: down`.
+- **Trade-off to remember:** during an outage an attacker could guess passwords unthrottled. argon2's slowness is the remaining defence.
+
+## 030. The limiter has its own Redis connection with no offline queue
+
+- **Found by experiment:** with the shared connection, a login made while Redis was down waited the full 500 ms timeout, and the command stayed in ioredis's offline queue and was applied when Redis came back (a counter showed 11 instead of 9).
+- **Chose:** a second connection with `enableOfflineQueue: false` for the limiter. After the fix: outage logins answer in 0.07 to 0.17 s, 0 counters replayed, counting resumes at once. (Health checks and future caching keep the normal connection.)
+
+## 031. `TRUST_PROXY_HOPS` must be exact
+
+- **Chose:** `TRUST_PROXY_HOPS` (default 0) sets Express's `trust proxy` to that number. Production behind Nginx will set 1 (Phase 5).
+- **Why:** the limiter blames `req.ip`. With 0 behind a proxy, every user shares the proxy's IP, so one bad visitor blocks everybody. With too many hops (or `true`), an attacker can invent `X-Forwarded-For` and dodge the limit. A test proves that a faked header is ignored when no proxy is trusted.
+
+## 032. How the limiter is tested
+
+- **Logic** (limit, headers, reset, separate counters, IP handling, fail open): `tests/rate-limit.test.ts` with an in-memory fake store and a clock the test controls. Fast, no Redis.
+- **Real Redis behaviour** (atomic counting under 50 simultaneous hits, expiry, the stuck-counter repair): `tests/rate-limit.redis.test.ts`. It needs `TEST_REDIS_URL`, set by `docker-compose.yml` (database 15) and by the CI workflow (a Redis service). On a laptop without Redis the file is skipped, so a plain `npm test` there shows 6 skipped tests.
+- **On the real routes** (6th login blocked even with the right password, no hashing when blocked, per-route independence): `tests/auth.ratelimit.test.ts`.
+
+## 033. Known issue: live reload does not work in Docker on this Mac
+
+- **Found:** after editing `src/index.ts` the container saw the new file, but `tsx watch` never restarted the API (uptime kept growing). File-change events do not pass through Docker Desktop's file sharing here.
+- **Workaround:** `make restart` (restarts api and worker, which load the mounted source). `make up` also rebuilds.
+- **Possible fix later:** a polling watcher (for example `nodemon --legacy-watch`). It adds a dev dependency, so it needs a decision first.
