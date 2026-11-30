@@ -6,13 +6,14 @@ import { createApp } from '../src/app';
 import { buildOpenApiSpec } from '../src/docs/openapi';
 import { createAuthRouter } from '../src/routes/auth';
 import { healthRouter } from '../src/routes/health';
-import { testAuthConfig } from './helpers/config';
+import { testAuthConfig, testRateLimitDeps } from './helpers/config';
 
 const app = createApp({
   logger: pino({ level: 'silent' }),
   corsOrigin: 'http://localhost:5173',
   healthChecks: {},
   auth: testAuthConfig,
+  ...testRateLimitDeps(),
 });
 
 // Lists "METHOD /full/path" for every route registered on a router.

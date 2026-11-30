@@ -1,4 +1,4 @@
-import { Router, type CookieOptions, type Response } from 'express';
+import { Router, type CookieOptions, type RequestHandler, type Response } from 'express';
 import { authenticate } from '../middleware/authenticate';
 import { loginSchema, registerSchema } from '../schemas/auth';
 import { AppError } from '../lib/errors';
@@ -13,7 +13,19 @@ import type { AuthConfig } from '../services/token.service';
 
 export const REFRESH_COOKIE = 'refresh_token';
 
-export function createAuthRouter(config: AuthConfig): Router {
+// The "slow down" guards for the public endpoints (see middleware/rate-limit.ts).
+export interface AuthLimiters {
+  register: RequestHandler;
+  login: RequestHandler;
+  refresh: RequestHandler;
+}
+
+const noLimit: RequestHandler = (_req, _res, next) => next();
+
+export function createAuthRouter(
+  config: AuthConfig,
+  limiters: AuthLimiters = { register: noLimit, login: noLimit, refresh: noLimit },
+): Router {
   const router = Router();
 
   // The refresh token travels ONLY in this cookie, never in the JSON body:
@@ -33,7 +45,7 @@ export function createAuthRouter(config: AuthConfig): Router {
   const clearRefreshCookie = (res: Response) => res.clearCookie(REFRESH_COOKIE, cookieOptions);
 
   // POST /auth/register
-  router.post('/register', async (req, res) => {
+  router.post('/register', limiters.register, async (req, res) => {
     // parse() throws if the input is invalid. The central error handler turns that into a 400.
     const input = registerSchema.parse(req.body);
     const user = await registerUser(input);
@@ -41,7 +53,7 @@ export function createAuthRouter(config: AuthConfig): Router {
   });
 
   // POST /auth/login
-  router.post('/login', async (req, res) => {
+  router.post('/login', limiters.login, async (req, res) => {
     const input = loginSchema.parse(req.body);
     const { user, accessToken, refreshToken, refreshExpiresAt } = await loginUser(input, config);
 
@@ -53,7 +65,7 @@ export function createAuthRouter(config: AuthConfig): Router {
   });
 
   // POST /auth/refresh  (no body: the browser sends the refresh cookie by itself)
-  router.post('/refresh', async (req, res) => {
+  router.post('/refresh', limiters.refresh, async (req, res) => {
     const token: unknown = req.cookies?.[REFRESH_COOKIE];
     try {
       if (typeof token !== 'string' || token.length === 0) {

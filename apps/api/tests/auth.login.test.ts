@@ -6,7 +6,7 @@ import request from 'supertest';
 import { createApp } from '../src/app';
 import { RefreshToken } from '../src/models/refresh-token';
 import { User } from '../src/models/user';
-import { testAuthConfig } from './helpers/config';
+import { testAuthConfig, testRateLimitDeps } from './helpers/config';
 import { clearTestDb, DB_START_TIMEOUT_MS, startTestDb, stopTestDb } from './helpers/db';
 
 function buildApp(secureCookies = false) {
@@ -15,6 +15,7 @@ function buildApp(secureCookies = false) {
     corsOrigin: 'http://localhost:5173',
     healthChecks: {},
     auth: { ...testAuthConfig, secureCookies },
+    ...testRateLimitDeps(),
   });
 }
 

@@ -38,6 +38,8 @@ Start the stack: `make up` (see the README). Then open http://localhost:4000/doc
 
 Things to notice: the **lock icon** on `/auth/me` means "needs a token"; the response **examples** show the error codes you can get.
 
+**If you suddenly get 429:** that is the rate limiter, not a bug. Login allows 5 attempts per minute per IP address (register: 10 per hour). Wait the number of seconds in the `Retry-After` header and try again. See decisions 027 to 032 in `DECISIONS.md`.
+
 Fake data only. Never type a real password here.
 
 ## 3. Where everything lives
