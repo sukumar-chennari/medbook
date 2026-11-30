@@ -144,3 +144,15 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **Rejected:** hand-written JSON/YAML only (drifts quickly); `swagger-jsdoc` comments (scatters the docs across route files); `zod-to-openapi` style libraries (another dependency, now that Zod 4 ships `toJSONSchema`).
 - **Details:** Helmet's `upgrade-insecure-requests` directive is dropped for `/docs` only, since some browsers then fail to load the page over http://localhost. The test validator is `@apidevtools/swagger-parser` 10.x, because 13.x is ESM-only and Jest on Node 22 cannot load it.
 - **Open question:** `/docs` is public, also in production. That is normal for a portfolio API and helps recruiters, but could be switched off by an environment flag if the API ever holds real data.
+
+## 025. Tests use the real mongo container inside Docker, a temporary MongoDB outside
+
+- **Found on the first `make up`:** `make test` failed 42 tests inside the container with "There is no official build of MongoDB for Alpine", so `mongodb-memory-server` cannot run in our Alpine images.
+- **Chose:** if `TEST_MONGO_URI` is set (only the api service in `docker-compose.yml` sets it), each test file connects to the real `mongo` container using its own random database `medbook_test_xxxxxxxx` and drops it at the end. Without it (on a Mac without Docker, and in GitHub Actions), tests use the temporary in-memory MongoDB as before. The helper only ever drops a database whose name starts with `medbook_test_`, never the app database.
+- **Why:** both ways run the same 73 tests against a real MongoDB. Inside Docker this is also closer to production.
+- **Rejected:** switching every image from Alpine to Debian (bigger images, only to suit a test tool); skipping database tests in Docker (hides bugs).
+
+## 026. Lesson from the first `make up`: test health checks inside the container
+
+- **Found:** the mongo-express health check used `wget --user/--password`, which this image's minimal `wget` does not support, so Docker marked a working service "unhealthy". Fixed by sending the login as an `Authorization: Basic` header. YAML also needed a block string, because a plain `: ` in text is read as a key/value pair.
+- **Rule:** when a health check is new or changed, run it by hand with `docker exec <container> sh -c '...'` before trusting it.
