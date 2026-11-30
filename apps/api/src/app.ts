@@ -3,6 +3,8 @@ import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import pinoHttp from 'pino-http';
+import swaggerUi from 'swagger-ui-express';
+import { buildOpenApiSpec } from './docs/openapi';
 import type { Logger } from './lib/logger';
 import { errorHandler } from './middleware/error-handler';
 import { createAuthRouter } from './routes/auth';
@@ -31,6 +33,22 @@ export function createApp({ logger, corsOrigin, healthChecks, auth }: AppDeps): 
   );
   app.use(express.json({ limit: '100kb' }));
   app.use(cookieParser()); // fills req.cookies
+
+  // API documentation. /openapi.json is the machine-readable spec; /docs is the Swagger page.
+  const spec = buildOpenApiSpec();
+  app.get('/openapi.json', (_req, res) => void res.json(spec));
+  app.use(
+    '/docs',
+    // Helmet's default policy adds "upgrade-insecure-requests", which makes some browsers
+    // try https:// for the page's own files and fail on http://localhost. Only the docs
+    // page drops that one directive; every other route keeps helmet's full defaults.
+    helmet.contentSecurityPolicy({
+      useDefaults: true,
+      directives: { 'upgrade-insecure-requests': null },
+    }),
+    swaggerUi.serve,
+    swaggerUi.setup(spec, { customSiteTitle: 'MedBook API docs' }),
+  );
 
   app.use('/health', healthRouter(healthChecks));
   app.use('/auth', createAuthRouter(auth));

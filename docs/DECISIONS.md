@@ -135,3 +135,12 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **Chose:** `requireRole` answers 401 if `req.user` is missing, instead of passing the request on.
 - **Why:** if a developer forgets `authenticate` before it, the door stays locked instead of silently open. A test covers it.
 - **Not done yet:** ownership checks ("a patient can only read their own appointments") arrive with appointments in Phase 2.
+
+## 024. Swagger/OpenAPI docs generated from the Zod schemas
+
+- **Chose:** an OpenAPI 3.0.3 document built in `src/docs/openapi.ts`, served as JSON at `/openapi.json` and as Swagger UI (`swagger-ui-express`) at `/docs`. Request bodies are generated with `z.toJSONSchema()` from the same Zod schemas the API validates with (rules, descriptions and examples come from `.meta()`). Paths and responses are written by hand.
+- **Why:** one source of truth for input rules, so docs cannot say "8 characters" while the code says 10. It also satisfies the brief's "publish an OpenAPI spec" so the AI agent (Phase 7) can read the API.
+- **Guard against drift:** `tests/docs.test.ts` fails if the spec is not valid OpenAPI, if a real route is missing from the docs, or if the docs list a route that does not exist. A new endpoint without docs fails CI.
+- **Rejected:** hand-written JSON/YAML only (drifts quickly); `swagger-jsdoc` comments (scatters the docs across route files); `zod-to-openapi` style libraries (another dependency, now that Zod 4 ships `toJSONSchema`).
+- **Details:** Helmet's `upgrade-insecure-requests` directive is dropped for `/docs` only, since some browsers then fail to load the page over http://localhost. The test validator is `@apidevtools/swagger-parser` 10.x, because 13.x is ESM-only and Jest on Node 22 cannot load it.
+- **Open question:** `/docs` is public, also in production. That is normal for a portfolio API and helps recruiters, but could be switched off by an environment flag if the API ever holds real data.
