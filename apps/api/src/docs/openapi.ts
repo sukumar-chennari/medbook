@@ -131,6 +131,7 @@ export function buildOpenApiSpec(): Json {
     servers: [{ url: '/', description: 'This server' }],
     tags: [
       { name: 'Health', description: 'Is the service and its dependencies up?' },
+      { name: 'Doctors', description: 'Find doctors (public)' },
       { name: 'Auth', description: 'Register, log in, refresh, log out, who am I' },
     ],
     paths: {
@@ -150,6 +151,76 @@ export function buildOpenApiSpec(): Json {
               description: 'At least one dependency is down',
               ...jsonBody(ref('HealthResponse')),
             },
+          },
+        },
+      },
+      '/doctors': {
+        get: {
+          tags: ['Doctors'],
+          summary: 'Search doctors',
+          description:
+            'Public: no login needed. `q` matches part of the name OR the speciality ' +
+            '(case does not matter); `speciality` narrows by speciality. Results are sorted by ' +
+            'name and paged (`limit` is at most 50). The doctor email is never shown.',
+          parameters: [
+            {
+              name: 'q',
+              in: 'query',
+              description: 'Part of a doctor name or speciality',
+              schema: { type: 'string', minLength: 1, maxLength: 100 },
+              example: 'cardio',
+            },
+            {
+              name: 'speciality',
+              in: 'query',
+              description: 'Only doctors whose speciality contains this text',
+              schema: { type: 'string', minLength: 1, maxLength: 100 },
+              example: 'Pediatrics',
+            },
+            {
+              name: 'page',
+              in: 'query',
+              description: 'Page number, starting at 1',
+              schema: { type: 'integer', minimum: 1, default: 1 },
+            },
+            {
+              name: 'limit',
+              in: 'query',
+              description: 'Doctors per page',
+              schema: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
+            },
+          ],
+          responses: {
+            '200': { description: 'A page of doctors', ...jsonBody(ref('DoctorList')) },
+            '400': validationError,
+            '429': rateLimited('60 requests per minute per IP address'),
+          },
+        },
+      },
+      '/doctors/{id}': {
+        get: {
+          tags: ['Doctors'],
+          summary: 'Get one doctor',
+          description:
+            'Public. The id is the doctor account id returned by the search ' +
+            '(the same id that slots and appointments will use).',
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              description: 'Doctor id: 24 hexadecimal characters',
+              schema: { type: 'string', pattern: '^[a-fA-F0-9]{24}$' },
+              example: '65f1c0a8e4b0a1b2c3d4e5f6',
+            },
+          ],
+          responses: {
+            '200': { description: 'The doctor', ...jsonBody(ref('DoctorResponse')) },
+            '400': validationError,
+            '404': errorResponse('No doctor with this id', {
+              notFound: ['DOCTOR_NOT_FOUND', 'No doctor with this id'],
+            }),
+            '429': rateLimited('60 requests per minute per IP address'),
           },
         },
       },
@@ -263,6 +334,40 @@ export function buildOpenApiSpec(): Json {
             email: { type: 'string', format: 'email', example: 'asha@example.com' },
             role: { type: 'string', enum: [...USER_ROLES], example: 'patient' },
             createdAt: { type: 'string', format: 'date-time' },
+          },
+        },
+        Doctor: {
+          type: 'object',
+          required: ['id', 'name', 'speciality', 'bio', 'consultationFee'],
+          properties: {
+            id: { type: 'string', example: '65f1c0a8e4b0a1b2c3d4e5f6' },
+            name: { type: 'string', example: 'Anika Rao' },
+            speciality: { type: 'string', example: 'Cardiology' },
+            bio: { type: 'string', example: 'Heart health and blood pressure.' },
+            consultationFee: {
+              type: 'integer',
+              description: 'In whole rupees',
+              example: 800,
+            },
+          },
+        },
+        DoctorResponse: {
+          type: 'object',
+          required: ['doctor'],
+          properties: { doctor: ref('Doctor') },
+        },
+        DoctorList: {
+          type: 'object',
+          required: ['doctors', 'page', 'limit', 'total'],
+          properties: {
+            doctors: { type: 'array', items: ref('Doctor') },
+            page: { type: 'integer', example: 1 },
+            limit: { type: 'integer', example: 20 },
+            total: {
+              type: 'integer',
+              description: 'How many doctors match in all, across every page',
+              example: 8,
+            },
           },
         },
         UserResponse: {
