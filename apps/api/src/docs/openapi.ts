@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { USER_ROLES } from '../models/user';
 import { loginSchema, registerSchema } from '../schemas/auth';
+import { availabilitySchema } from '../schemas/slots';
 
 // The OpenAPI document: a machine-readable description of every endpoint.
 // Swagger UI turns it into the page at /docs, and later the AI agent can read it too.
@@ -197,6 +198,100 @@ export function buildOpenApiSpec(): Json {
           },
         },
       },
+      '/doctors/me/availability': {
+        get: {
+          tags: ['Doctors'],
+          summary: 'My weekly availability (doctors only)',
+          description:
+            'The regular week of the logged-in doctor, in Indian time. ' +
+            'Needs a doctor access token (seeded: anika.rao@example.com).',
+          security: [{ bearerAuth: [] }],
+          responses: {
+            '200': { description: 'The weekly windows', ...jsonBody(ref('AvailabilityResponse')) },
+            '401': errorResponse('Missing, invalid or expired token', {
+              noToken: ['NO_TOKEN', 'Send an access token as "Authorization: Bearer <token>"'],
+            }),
+            '403': errorResponse('Logged in, but not as a doctor', {
+              forbidden: ['FORBIDDEN', 'You do not have permission to do this'],
+            }),
+            '404': errorResponse('The account has no doctor profile', {
+              noProfile: ['PROFILE_NOT_FOUND', 'This account has no doctor profile'],
+            }),
+          },
+        },
+        put: {
+          tags: ['Doctors'],
+          summary: 'Set my weekly availability (doctors only)',
+          description:
+            'Replaces the whole weekly pattern and re-makes the slots for the next 4 weeks. ' +
+            'Times are Indian time, on the hour or half hour; every slot is 30 minutes. ' +
+            'Future FREE slots are replaced; booked and blocked slots are never touched. ' +
+            'Send `{ "windows": [] }` to stop taking appointments.',
+          security: [{ bearerAuth: [] }],
+          requestBody: { required: true, ...jsonBody(ref('AvailabilityRequest')) },
+          responses: {
+            '200': {
+              description: 'Saved. `slotsCreated` is how many new slots were made.',
+              ...jsonBody(ref('AvailabilityResponse')),
+            },
+            '400': validationError,
+            '401': errorResponse('Missing, invalid or expired token', {
+              noToken: ['NO_TOKEN', 'Send an access token as "Authorization: Bearer <token>"'],
+            }),
+            '403': errorResponse('Logged in, but not as a doctor', {
+              forbidden: ['FORBIDDEN', 'You do not have permission to do this'],
+            }),
+            '404': errorResponse('The account has no doctor profile', {
+              noProfile: ['PROFILE_NOT_FOUND', 'This account has no doctor profile'],
+            }),
+          },
+        },
+      },
+      '/doctors/{id}/slots': {
+        get: {
+          tags: ['Doctors'],
+          summary: 'Free slots of one doctor',
+          description:
+            'Public. Only FREE slots that have not started yet, oldest first. `from` and `to` ' +
+            'are Indian calendar dates (default: today and the next 6 days; at most 31 days). ' +
+            'Times are UTC: show them to people in `timezone`. Use a slot `id` to book it ' +
+            '(coming in step 2d).',
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              description: 'Doctor id from GET /doctors',
+              schema: { type: 'string', pattern: '^[a-fA-F0-9]{24}$' },
+              example: '65f1c0a8e4b0a1b2c3d4e5f6',
+            },
+            {
+              name: 'from',
+              in: 'query',
+              description: 'First day, YYYY-MM-DD (default today)',
+              schema: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+              example: '2026-12-07',
+            },
+            {
+              name: 'to',
+              in: 'query',
+              description: 'Last day included, YYYY-MM-DD (default 6 days after from)',
+              schema: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+              example: '2026-12-13',
+            },
+          ],
+          responses: {
+            '200': { description: 'The free slots', ...jsonBody(ref('SlotList')) },
+            '400': errorResponse('A bad id, a fake date, or a range that is too long', {
+              invalidRange: ['INVALID_DATE_RANGE', 'Ask for at most 31 days at a time'],
+            }),
+            '404': errorResponse('No doctor with this id', {
+              notFound: ['DOCTOR_NOT_FOUND', 'No doctor with this id'],
+            }),
+            '429': rateLimited('60 requests per minute per IP address'),
+          },
+        },
+      },
       '/doctors/{id}': {
         get: {
           tags: ['Doctors'],
@@ -349,6 +444,48 @@ export function buildOpenApiSpec(): Json {
               description: 'In whole rupees',
               example: 800,
             },
+          },
+        },
+        AvailabilityRequest: fromZod(availabilitySchema),
+        AvailabilityWindow: {
+          type: 'object',
+          required: ['dayOfWeek', 'startTime', 'endTime'],
+          properties: {
+            dayOfWeek: { type: 'integer', minimum: 0, maximum: 6, example: 1 },
+            startTime: { type: 'string', example: '10:00' },
+            endTime: { type: 'string', example: '13:00' },
+          },
+        },
+        AvailabilityResponse: {
+          type: 'object',
+          required: ['windows'],
+          properties: {
+            windows: { type: 'array', items: ref('AvailabilityWindow') },
+            slotsCreated: {
+              type: 'integer',
+              description: 'New slots made by this save (only in the PUT response)',
+              example: 120,
+            },
+          },
+        },
+        Slot: {
+          type: 'object',
+          required: ['id', 'start', 'end'],
+          properties: {
+            id: { type: 'string', example: '65f1c0a8e4b0a1b2c3d4e5f7' },
+            start: { type: 'string', format: 'date-time', example: '2026-12-07T04:30:00.000Z' },
+            end: { type: 'string', format: 'date-time', example: '2026-12-07T05:00:00.000Z' },
+          },
+        },
+        SlotList: {
+          type: 'object',
+          required: ['doctorId', 'timezone', 'from', 'to', 'slots'],
+          properties: {
+            doctorId: { type: 'string' },
+            timezone: { type: 'string', example: 'Asia/Kolkata' },
+            from: { type: 'string', example: '2026-12-07' },
+            to: { type: 'string', example: '2026-12-13' },
+            slots: { type: 'array', items: ref('Slot') },
           },
         },
         DoctorResponse: {

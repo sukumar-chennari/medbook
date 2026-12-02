@@ -244,3 +244,49 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 
 - **Chose:** `consultationFee` is an integer (rupees), validated to be a whole number of at least 0.
 - **Why:** money must never be a decimal, because computers store decimals in binary and they drift. Whole numbers are exact. When real payments are added, conversion to paise happens at the payment boundary.
+
+## 041. Time: store UTC, think in Indian time, with one fixed offset
+
+- **Chose:** every moment in the database is UTC. The clinic works in Indian time (IST, always UTC+5:30, no daylight saving), and `src/lib/clinic-time.ts` is the only place that converts. "Monday 10:00" means 10:00 in India.
+- **Why:** at 19:00 UTC on a Sunday it is already 00:30 on Monday in India. A doctor who works Mondays must get slots by the Indian date, or slots land on the wrong day. A test uses exactly that moment.
+- **Limit:** a fixed +5:30 offset is correct for India only. A clinic in another time zone, or one with daylight saving, needs a real time-zone library (`Intl` or Luxon) and a time zone per doctor.
+
+## 042. Weekly availability: day-of-week windows in clinic time on the doctor profile
+
+- **Chose:** `weeklyAvailability` is a list of `{ dayOfWeek (0 = Sunday), startTime, endTime }` windows, clock times on the hour or half hour, at most 21 windows. Windows on one day may touch (10 to 12, 12 to 13) but not overlap. The doctor saves the whole week at once (`PUT /doctors/me/availability`).
+- **Why:** it matches how doctors think ("Mondays 10 to 1"), and whole-week replacement avoids half-updated states. A slot must fit completely inside a window.
+- **Not yet:** holidays or leave on specific dates (a doctor can block slots later), and different breaks per week.
+
+## 043. Slot generation is repeatable and race-safe
+
+- **Chose:** slots are made by `bulkWrite` with `upsert` and `$setOnInsert` on the unique `(doctorId, start)` index. A slot that already exists is left exactly as it is, so re-running never duplicates anything and never resets a booked slot. If two runs collide, the unique index lets one win and the other's duplicate-key errors are ignored.
+- **Why:** same lesson as the unique email and the booking race: let the database enforce uniqueness instead of "check, then insert". Tests run generation twice, and twice at the same instant.
+- **Pure planning:** `planSlots()` has no database and no clock of its own (the time is passed in), so it is tested exhaustively and quickly.
+
+## 044. Changing the week replaces future FREE slots only
+
+- **Chose:** when a doctor saves a new week, future `free` slots are deleted and re-made. `booked` and `blocked` slots, and all past slots, are never touched.
+- **Why:** a patient may already hold a booked slot, so a schedule change must never silently cancel it. Booked slots outside the new week stay until the appointment is cancelled or completed.
+- **Race with booking:** a patient booking at the same instant is still safe. Booking will be one atomic "change this slot from free to booked", so either the booking wins first (the slot is `booked`, not deleted) or the delete wins first (the booking fails cleanly because the slot is gone).
+
+## 045. Slots exist 4 weeks ahead and must be topped up
+
+- **Chose:** `BOOKING_HORIZON_DAYS = 28`. Slots are made when a doctor saves a week, by `make slots`, and by `make seed`.
+- **Limit to remember:** nothing creates new slots automatically as time passes, so after 4 weeks without a top-up the calendar runs dry. A nightly background job (Phase 4, BullMQ) will call the same `generateSlotsForAllDoctors()`.
+
+## 046. Listing slots: public, free and future only, by Indian date
+
+- **Chose:** `GET /doctors/:id/slots?from=&to=` needs no login and returns only `free` slots that have not started, oldest first. `from` and `to` are Indian calendar dates (`YYYY-MM-DD`, real dates only), default today and the next 6 days, at most 31 days per request. Times are UTC ISO strings, plus a `timezone` field so clients know how to display them.
+- **Why:** UTC strings are unambiguous and the client formats them locally. The 31-day cap and the validated dates stop huge or nonsense queries. It shares the `search` rate limit.
+
+## 047. A doctor edits only their own week, by token
+
+- **Chose:** `/doctors/me/availability` always uses the user id inside the access token, never an id from the request, and requires the `doctor` role. Admins get 403 for now.
+- **Why:** a doctor can never change anyone else's calendar, because there is no way to name someone else. An admin tool to manage doctors comes with the admin features.
+
+## 048. Overruns (a 10:00 call that runs until 10:35)
+
+- **Raised by Sukumar.** A slot is a **booking time, not a stopwatch**. The app does not cut a consultation off, and it does not move later bookings. The 10:30 patient keeps their slot and simply waits a few minutes, like in a real clinic.
+- **Why not auto-shift later patients:** it is complicated and often wrong (the next call may finish early), and patients rely on their booked time.
+- **Mitigations, none needed for v1:** a buffer inside the slot length; the doctor marks the next free slot `blocked` when they expect to run long; longer visits book two consecutive slots; a "running late" notification to the next patient (Phase 4); and later, recording the actual start and end times on the appointment for analytics.
+- **Interview answer:** "Slots are a scheduling grid for bookings, not a timer. Overruns are handled by buffers, blocking the next slot, multi-slot appointments and late notifications, not by reshuffling bookings."

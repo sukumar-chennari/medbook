@@ -52,7 +52,7 @@ describe('OpenAPI spec', () => {
     const real = [
       ...routesOf(healthRouter({}), '/health'),
       ...routesOf(createAuthRouter(testAuthConfig), '/auth'),
-      ...routesOf(createDoctorsRouter(), '/doctors'),
+      ...routesOf(createDoctorsRouter(testAuthConfig), '/doctors'),
     ].sort();
 
     expect(documentedOperations().sort()).toEqual(real);
