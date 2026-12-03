@@ -75,7 +75,7 @@ export function createApp({
   app.use('/health', healthRouter(healthChecks));
   const limiter = (name: keyof RateLimits) =>
     rateLimit({ store: rateLimitStore, name, ...rateLimits[name] });
-  app.use('/doctors', createDoctorsRouter(limiter('search')));
+  app.use('/doctors', createDoctorsRouter(auth, limiter('search')));
   app.use(
     '/auth',
     createAuthRouter(auth, {

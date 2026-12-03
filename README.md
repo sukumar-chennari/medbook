@@ -5,7 +5,7 @@ A medical appointment and pharmacy platform. Portfolio project: **synthetic data
 Stack: React + TypeScript (Vite), Node.js + Express, MongoDB, Redis + BullMQ, Docker Compose.
 Project plan and rules: [CLAUDE.md](CLAUDE.md). Why things were chosen: [docs/DECISIONS.md](docs/DECISIONS.md).
 
-> Status: **Phase 1 (auth) in progress**. The API has `/health`, register, login, refresh, logout, `/auth/me`, role guards and Swagger docs. Register, login and refresh are rate limited per IP with Redis. **Phase 2 (doctors and booking)** has started: doctor search is in. Worker and web are placeholders.
+> Status: **Phase 1 (auth) in progress**. The API has `/health`, register, login, refresh, logout, `/auth/me`, role guards and Swagger docs. Register, login and refresh are rate limited per IP with Redis. **Phase 2 (doctors and booking)** is under way: doctor search, weekly availability and free slots are in; booking, cancel and reschedule come next. Worker and web are placeholders.
 
 ## Run locally in 5 minutes
 
@@ -42,7 +42,9 @@ This creates 1 admin, 8 doctors and 3 patients. It is safe to run again. Every a
 
 Try it: http://localhost:4000/doctors?q=cardio
 
-Other commands: `make help` lists them (`logs`, `ps`, `seed`, `test`, `restart`, `down`, `reset`).
+`make seed` also gives every doctor a working week (most: Monday to Friday, 10:00 to 13:00 Indian time) and creates bookable 30 minute slots for the next 4 weeks. Open a doctor's slots with `http://localhost:4000/doctors/<id>/slots` (take the `id` from the search). Slots only exist 4 weeks ahead, so run `make slots` now and then to top them up (a nightly job will do it later).
+
+Other commands: `make help` lists them (`logs`, `ps`, `seed`, `slots`, `test`, `restart`, `down`, `reset`).
 
 After you change API or worker code, run `make restart`. Automatic reload does not work through Docker Desktop's file sharing on a Mac (decision 033).
 

@@ -2,7 +2,9 @@ import argon2 from 'argon2';
 import { loadEnv } from '../config/env';
 import { connectMongo, disconnectMongo } from '../lib/mongo';
 import { DoctorProfile } from '../models/doctor-profile';
+import { Slot } from '../models/slot';
 import { User, type UserRole } from '../models/user';
+import { generateSlotsForDoctor, type AvailabilityWindow } from '../services/slot.service';
 
 // SYNTHETIC DATA ONLY. Every name below is made up and every email uses example.com, a domain
 // reserved for examples that can never belong to a real person. No real patient data, ever.
@@ -105,10 +107,38 @@ export const SEED_PEOPLE: SeedPerson[] = [
   { name: 'Nisha Patient', email: 'nisha.patient@example.com', role: 'patient' },
 ];
 
+// Everyone works Monday to Friday, 10:00 to 13:00 Indian time (6 slots a day), except a few
+// doctors who get a different week so the demo data is not all identical.
+const weekdays = [1, 2, 3, 4, 5];
+const weekdayMornings: AvailabilityWindow[] = weekdays.map((dayOfWeek) => ({
+  dayOfWeek,
+  startTime: '10:00',
+  endTime: '13:00',
+}));
+
+const SPECIAL_WEEKS: Record<string, AvailabilityWindow[]> = {
+  // Mornings and afternoons, Monday to Saturday.
+  'sameer.khan@example.com': [1, 2, 3, 4, 5, 6].flatMap((dayOfWeek) => [
+    { dayOfWeek, startTime: '09:00', endTime: '12:00' },
+    { dayOfWeek, startTime: '16:00', endTime: '18:00' },
+  ]),
+  // Tuesday, Thursday and Saturday only.
+  'rohan.mehta@example.com': [2, 4, 6].map((dayOfWeek) => ({
+    dayOfWeek,
+    startTime: '11:00',
+    endTime: '14:00',
+  })),
+};
+
+function availabilityFor(email: string): AvailabilityWindow[] {
+  return SPECIAL_WEEKS[email] ?? weekdayMornings;
+}
+
 export interface SeedResult {
   usersCreated: number;
   usersExisting: number;
   doctorProfilesCreated: number;
+  slotsCreated: number;
 }
 
 // Refuses to run on a real server, so well-known passwords can never end up there.
@@ -121,7 +151,12 @@ export function assertSeedAllowed(nodeEnv: string): void {
 // Safe to run again and again: anything that already exists is left alone ("idempotent").
 export async function seedDatabase(): Promise<SeedResult> {
   const passwordHash = await argon2.hash(SEED_PASSWORD); // one hash is enough for all seed accounts
-  const result: SeedResult = { usersCreated: 0, usersExisting: 0, doctorProfilesCreated: 0 };
+  const result: SeedResult = {
+    usersCreated: 0,
+    usersExisting: 0,
+    doctorProfilesCreated: 0,
+    slotsCreated: 0,
+  };
 
   for (const person of SEED_PEOPLE) {
     let user = await User.findOne({ email: person.email });
@@ -145,6 +180,15 @@ export async function seedDatabase(): Promise<SeedResult> {
         { upsert: true },
       );
       if (outcome.upsertedCount > 0) result.doctorProfilesCreated += 1;
+
+      // Give the doctor a working week ONLY if they have none. This also upgrades profiles made
+      // by an earlier seed (before availability existed), and never overwrites a doctor's own week.
+      await DoctorProfile.updateOne(
+        { userId: user._id, 'weeklyAvailability.0': { $exists: false } },
+        { $set: { weeklyAvailability: availabilityFor(person.email) } },
+      );
+      // Make the bookable slots for the next 4 weeks. Slots that already exist are left alone.
+      result.slotsCreated += await generateSlotsForDoctor(user.id as string);
     }
   }
   return result;
@@ -156,7 +200,7 @@ async function main(): Promise<void> {
   await connectMongo(env.MONGO_URI);
   try {
     // Make sure the unique indexes exist before inserting.
-    await Promise.all([User.init(), DoctorProfile.init()]);
+    await Promise.all([User.init(), DoctorProfile.init(), Slot.init()]);
     const result = await seedDatabase();
     console.log('seed finished:', result);
     console.log(

@@ -1,6 +1,6 @@
 COMPOSE = docker compose -f infra/docker-compose.yml --env-file .env
 
-.PHONY: help up down restart logs ps seed test lint reset check-env
+.PHONY: help up down restart logs ps seed slots test lint reset check-env
 
 help: ## Show the available commands
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-8s %s\n", $$1, $$2}'
@@ -29,6 +29,9 @@ ps: check-env ## Show service status and health
 
 seed: check-env ## Load synthetic data into MongoDB
 	$(COMPOSE) exec api npm run seed
+
+slots: check-env ## Create bookable slots for the next 4 weeks
+	$(COMPOSE) exec api npm run slots
 
 test: check-env ## Run API tests inside a container
 	$(COMPOSE) run --rm --no-deps api npm test
