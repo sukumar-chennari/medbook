@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { APPOINTMENT_STATUSES } from '../models/appointment';
 import { USER_ROLES } from '../models/user';
+import { bookAppointmentSchema } from '../schemas/appointments';
 import { loginSchema, registerSchema } from '../schemas/auth';
 import { availabilitySchema } from '../schemas/slots';
 
@@ -133,6 +135,7 @@ export function buildOpenApiSpec(): Json {
     tags: [
       { name: 'Health', description: 'Is the service and its dependencies up?' },
       { name: 'Doctors', description: 'Find doctors (public)' },
+      { name: 'Appointments', description: 'Book, (soon) cancel and list appointments' },
       { name: 'Auth', description: 'Register, log in, refresh, log out, who am I' },
     ],
     paths: {
@@ -255,7 +258,7 @@ export function buildOpenApiSpec(): Json {
             'Public. Only FREE slots that have not started yet, oldest first. `from` and `to` ' +
             'are Indian calendar dates (default: today and the next 6 days; at most 31 days). ' +
             'Times are UTC: show them to people in `timezone`. Use a slot `id` to book it ' +
-            '(coming in step 2d).',
+            'with POST /appointments.',
           parameters: [
             {
               name: 'id',
@@ -316,6 +319,37 @@ export function buildOpenApiSpec(): Json {
               notFound: ['DOCTOR_NOT_FOUND', 'No doctor with this id'],
             }),
             '429': rateLimited('60 requests per minute per IP address'),
+          },
+        },
+      },
+      '/appointments': {
+        post: {
+          tags: ['Appointments'],
+          summary: 'Book a slot (patients only)',
+          description:
+            'Books one FREE slot for the logged-in patient. The patient is taken from the ' +
+            'access token, never from the body. The slot is claimed in one atomic database step, ' +
+            'so if two patients book the same slot at the same instant exactly one gets **201** ' +
+            'and the other gets **409 SLOT_TAKEN**. A slot that already started cannot be booked. ' +
+            'Needs a patient token (seeded: asha.patient@example.com).',
+          security: [{ bearerAuth: [] }],
+          requestBody: { required: true, ...jsonBody(ref('BookAppointmentRequest')) },
+          responses: {
+            '201': { description: 'Booked', ...jsonBody(ref('AppointmentResponse')) },
+            '400': validationError,
+            '401': errorResponse('Missing, invalid or expired token', {
+              noToken: ['NO_TOKEN', 'Send an access token as "Authorization: Bearer <token>"'],
+            }),
+            '403': errorResponse('Logged in, but not as a patient', {
+              forbidden: ['FORBIDDEN', 'You do not have permission to do this'],
+            }),
+            '404': errorResponse('No slot with this id', {
+              notFound: ['SLOT_NOT_FOUND', 'No slot with this id'],
+            }),
+            '409': errorResponse('The slot cannot be booked', {
+              taken: ['SLOT_TAKEN', 'This slot is no longer available. Please pick another'],
+              past: ['SLOT_IN_THE_PAST', 'This slot has already started'],
+            }),
           },
         },
       },
@@ -487,6 +521,26 @@ export function buildOpenApiSpec(): Json {
             to: { type: 'string', example: '2026-12-13' },
             slots: { type: 'array', items: ref('Slot') },
           },
+        },
+        BookAppointmentRequest: fromZod(bookAppointmentSchema),
+        Appointment: {
+          type: 'object',
+          required: ['id', 'doctorId', 'slotId', 'start', 'end', 'status', 'reason', 'createdAt'],
+          properties: {
+            id: { type: 'string', example: '65f1c0a8e4b0a1b2c3d4e5f8' },
+            doctorId: { type: 'string', example: '65f1c0a8e4b0a1b2c3d4e5f6' },
+            slotId: { type: 'string', example: '65f1c0a8e4b0a1b2c3d4e5f7' },
+            start: { type: 'string', format: 'date-time', example: '2026-12-07T04:30:00.000Z' },
+            end: { type: 'string', format: 'date-time', example: '2026-12-07T05:00:00.000Z' },
+            status: { type: 'string', enum: [...APPOINTMENT_STATUSES], example: 'booked' },
+            reason: { type: 'string', example: 'Chest discomfort when climbing stairs' },
+            createdAt: { type: 'string', format: 'date-time' },
+          },
+        },
+        AppointmentResponse: {
+          type: 'object',
+          required: ['appointment'],
+          properties: { appointment: ref('Appointment') },
         },
         DoctorResponse: {
           type: 'object',

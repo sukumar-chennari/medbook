@@ -290,3 +290,22 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **Why not auto-shift later patients:** it is complicated and often wrong (the next call may finish early), and patients rely on their booked time.
 - **Mitigations, none needed for v1:** a buffer inside the slot length; the doctor marks the next free slot `blocked` when they expect to run long; longer visits book two consecutive slots; a "running late" notification to the next patient (Phase 4); and later, recording the actual start and end times on the appointment for analytics.
 - **Interview answer:** "Slots are a scheduling grid for bookings, not a timer. Overruns are handled by buffers, blocking the next slot, multi-slot appointments and late notifications, not by reshuffling bookings."
+
+## 049. Booking claims the slot atomically, then writes the appointment
+
+- **Chose:** `POST /appointments` runs `Slot.findOneAndUpdate({ _id, status: 'free', start: { $gt: now } }, { status: 'booked' })`. That is ONE database command that checks and changes together. If it returns nothing, the slot was taken, blocked, already started, or does not exist, and a second lookup picks the right error (404 `SLOT_NOT_FOUND`, 409 `SLOT_IN_THE_PAST`, 409 `SLOT_TAKEN`).
+- **Why:** "look, then change" lets several patients all see "free" before anyone changes it. MongoDB applies a single-document update one at a time, so with 10 simultaneous requests exactly one finds the slot free. A test fires 10 at once and expects one 201 and nine 409.
+- **Second safety net:** a partial unique index on `appointments.slotId` where `status = 'booked'`. Even a bug in the code could not save two booked appointments for one slot. It is partial so a cancelled appointment does not block rebooking (step 2e).
+- **Alternative rejected:** a Redis lock around "check then update". It adds a moving part, and the database can already do this safely by itself.
+
+## 050. Who may book, and what an appointment copies
+
+- **Chose:** only the `patient` role can book (doctors and admins get 403). The patient is the user in the access token, never an id in the body, so nobody books on behalf of somebody else. Body: `slotId` and an optional `reason` (at most 500 characters, never logged because it may be private health information).
+- **Copies `start` and `end` from the slot** onto the appointment, so history and reminders do not need a second lookup. The doctor id is also copied.
+- **Not done yet, on purpose:** a rate limit on booking, an idempotency key (so an agent retry is safe, section 9 of the brief), and stopping one patient from holding two overlapping appointments with different doctors.
+
+## 051. No transactions: undo by hand if the second step fails
+
+- **Chose:** if saving the appointment fails after the slot was claimed, the code sets the slot back to `free` (only if it is still `booked`).
+- **Why:** MongoDB transactions need a replica set, and our Docker MongoDB is a single server. Adding one is possible later (decision to revisit before deploy).
+- **Known gap:** if the server crashes between the two steps, the slot stays `booked` with no appointment. A cleanup job can find such slots later (booked slot without a booked appointment).
