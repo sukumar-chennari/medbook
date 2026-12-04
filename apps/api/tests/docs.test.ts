@@ -4,6 +4,7 @@ import pino from 'pino';
 import request from 'supertest';
 import { createApp } from '../src/app';
 import { buildOpenApiSpec } from '../src/docs/openapi';
+import { createAppointmentsRouter } from '../src/routes/appointments';
 import { createAuthRouter } from '../src/routes/auth';
 import { createDoctorsRouter } from '../src/routes/doctors';
 import { healthRouter } from '../src/routes/health';
@@ -53,6 +54,7 @@ describe('OpenAPI spec', () => {
       ...routesOf(healthRouter({}), '/health'),
       ...routesOf(createAuthRouter(testAuthConfig), '/auth'),
       ...routesOf(createDoctorsRouter(testAuthConfig), '/doctors'),
+      ...routesOf(createAppointmentsRouter(testAuthConfig), '/appointments'),
     ].sort();
 
     expect(documentedOperations().sort()).toEqual(real);

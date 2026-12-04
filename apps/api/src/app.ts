@@ -10,6 +10,7 @@ import type { Logger } from './lib/logger';
 import type { RateLimitStore } from './lib/rate-limit-store';
 import { errorHandler } from './middleware/error-handler';
 import { rateLimit } from './middleware/rate-limit';
+import { createAppointmentsRouter } from './routes/appointments';
 import { createAuthRouter } from './routes/auth';
 import { createDoctorsRouter } from './routes/doctors';
 import { healthRouter, type HealthChecks } from './routes/health';
@@ -76,6 +77,7 @@ export function createApp({
   const limiter = (name: keyof RateLimits) =>
     rateLimit({ store: rateLimitStore, name, ...rateLimits[name] });
   app.use('/doctors', createDoctorsRouter(auth, limiter('search')));
+  app.use('/appointments', createAppointmentsRouter(auth));
   app.use(
     '/auth',
     createAuthRouter(auth, {
