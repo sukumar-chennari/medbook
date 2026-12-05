@@ -186,6 +186,27 @@ describe('POST /appointments', () => {
     expect((await Slot.findById(slot._id))?.status).toBe('free'); // not stuck as booked
     expect(await Appointment.countDocuments()).toBe(0);
   });
+
+  it('answers 409 (not 500) if a "free" slot already has a booked appointment, and repairs the slot', async () => {
+    // An inconsistent database: the slot says free, but somebody already holds it.
+    const { slot, doctorId } = await makeSlot();
+    const holder = newPatientId();
+    await Appointment.create({
+      patientId: holder,
+      doctorId,
+      slotId: slot._id,
+      start: slot.start,
+      end: slot.end,
+    });
+
+    const res = await book(tokenFor(newPatientId()), { slotId: slot.id });
+
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('SLOT_TAKEN');
+    expect((await Slot.findById(slot._id))?.status).toBe('booked'); // repaired, not given back
+    const all = await Appointment.find({ slotId: slot._id });
+    expect(all.map((a) => a.patientId.toString())).toEqual([holder]);
+  });
 });
 
 describe('double booking (the race)', () => {
