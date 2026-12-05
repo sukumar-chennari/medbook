@@ -1,4 +1,4 @@
-import { AppError } from '../lib/errors';
+import { AppError, isDuplicateKeyError } from '../lib/errors';
 import { Appointment } from '../models/appointment';
 import { Slot } from '../models/slot';
 
@@ -58,7 +58,12 @@ export async function bookAppointment(
       createdAt: appointment.createdAt,
     };
   } catch (err) {
-    // Only undo what we did ourselves. If this undo also fails, the original error matters more;
+    // A duplicate key means the slot ALREADY has a booked appointment (the unique index refused
+    // ours). So the slot belongs to someone and must stay "booked": leave it alone, which also
+    // repairs a slot that was wrongly "free", and answer like any other lost race (decision 052).
+    if (isDuplicateKeyError(err)) throw slotTaken();
+
+    // Any other failure: only undo what we did ourselves. If this undo also fails, the original error matters more;
     // the stuck slot is the known gap that a cleanup job will cover later.
     await Slot.updateOne({ _id: slot._id, status: 'booked' }, { $set: { status: 'free' } }).catch(
       () => undefined,
@@ -74,5 +79,9 @@ async function whyNotBookable(slotId: string, now: Date): Promise<AppError> {
   if (slot.start <= now) {
     return new AppError(409, 'SLOT_IN_THE_PAST', 'This slot has already started');
   }
+  return slotTaken();
+}
+
+function slotTaken(): AppError {
   return new AppError(409, 'SLOT_TAKEN', 'This slot is no longer available. Please pick another');
 }

@@ -11,3 +11,8 @@ export class AppError extends Error {
     this.name = 'AppError';
   }
 }
+
+// MongoDB reports "this value already exists in a unique index" as error code 11000.
+export function isDuplicateKeyError(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && 'code' in err && err.code === 11000;
+}

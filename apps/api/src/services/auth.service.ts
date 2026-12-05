@@ -1,14 +1,9 @@
 import argon2 from 'argon2';
-import { AppError } from '../lib/errors';
+import { AppError, isDuplicateKeyError } from '../lib/errors';
 import { RefreshToken } from '../models/refresh-token';
 import { User, type UserRole } from '../models/user';
 import type { LoginInput, RegisterInput } from '../schemas/auth';
 import { hashToken, issueSession, revokeFamily, type AuthConfig } from './token.service';
-
-// MongoDB reports "this value already exists in a unique index" as error code 11000.
-function isDuplicateKeyError(err: unknown): boolean {
-  return typeof err === 'object' && err !== null && 'code' in err && err.code === 11000;
-}
 
 interface UserLike {
   id: string;
