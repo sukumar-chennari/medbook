@@ -325,3 +325,11 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **Ownership answers 404, not 403:** an appointment that is not yours looks exactly like one that does not exist, so nobody can discover which appointment ids exist.
 - **Known limit:** if the doctor changed their week after the booking, the freed slot may be at a time they no longer work. To be fixed together with leave days.
 - **Next (separate step):** reschedule = book the new slot first, then cancel the old one, so a failed reschedule never leaves the patient with nothing.
+
+## 054. Rescheduling: win the new slot first, cancel the old appointment second
+
+- **Chose:** `POST /appointments/:id/reschedule { slotId }`, patients only. The code (1) looks at the old appointment (read only, for a clear error), (2) books the new slot with the normal atomic booking, (3) cancels the old appointment with the normal atomic cancel, which frees the old slot.
+- **Why this order:** if the new slot is gone, nothing has changed and the patient keeps their appointment. Cancelling first could leave them with nothing. If step 3 fails after step 2 succeeded (for example the old appointment was cancelled in another tab a moment ago), the new booking is cancelled again, so the patient never holds two appointments.
+- **Same doctor only** (`400 DIFFERENT_DOCTOR`); the same slot is refused (`400 SAME_SLOT`). Moving to another doctor is a new booking plus a cancel. The reason text is carried over.
+- **No new database rule needed:** reschedule is built from booking and cancel, so it inherits their race safety. Tests: 10 reschedules of one appointment at once give one winner and no leaked slots; two patients after the same new slot give one winner and the loser keeps the old appointment.
+- **Known gap (same as 051 and 053):** if the undo itself fails, or the server crashes between the steps, a slot can stay stuck as `booked`, or the patient briefly holds both. A cleanup job will repair this later.

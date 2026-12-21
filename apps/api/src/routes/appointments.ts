@@ -1,8 +1,16 @@
 import { Router } from 'express';
 import { authenticate } from '../middleware/authenticate';
 import { requireRole } from '../middleware/require-role';
-import { appointmentIdSchema, bookAppointmentSchema } from '../schemas/appointments';
-import { bookAppointment, cancelAppointment } from '../services/appointment.service';
+import {
+  appointmentIdSchema,
+  bookAppointmentSchema,
+  rescheduleSchema,
+} from '../schemas/appointments';
+import {
+  bookAppointment,
+  cancelAppointment,
+  rescheduleAppointment,
+} from '../services/appointment.service';
 import type { AuthConfig } from '../services/token.service';
 
 // Everything here needs a login.
@@ -36,6 +44,14 @@ export function createAppointmentsRouter(auth: AuthConfig): Router {
       res.json({ appointment });
     },
   );
+
+  // POST /appointments/:id/reschedule   { "slotId": "..." }
+  // Patients only (decision 054): move MY appointment to another slot of the same doctor.
+  router.post('/:id/reschedule', authenticate(auth), requireRole('patient'), async (req, res) => {
+    const { id } = appointmentIdSchema.parse(req.params);
+    const { slotId } = rescheduleSchema.parse(req.body);
+    res.json(await rescheduleAppointment(req.user!.id, id, slotId));
+  });
 
   return router;
 }
