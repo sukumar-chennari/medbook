@@ -32,4 +32,8 @@ appointmentSchema.index(
   { unique: true, partialFilterExpression: { status: 'booked' } },
 );
 
+// Lists ("my appointments", "my day") filter by person and sort by time, so index exactly that.
+appointmentSchema.index({ patientId: 1, start: 1 });
+appointmentSchema.index({ doctorId: 1, start: 1 });
+
 export const Appointment = model('Appointment', appointmentSchema);

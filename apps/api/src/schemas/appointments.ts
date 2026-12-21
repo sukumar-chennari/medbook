@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { parseClinicDate } from '../lib/clinic-time';
+import { APPOINTMENT_STATUSES } from '../models/appointment';
 
 // Body of POST /appointments.
 // The patient is NOT in here on purpose: it always comes from the access token, so nobody can
@@ -30,3 +32,27 @@ export const rescheduleSchema = z.object({
     .regex(/^[a-f\d]{24}$/i, 'Invalid slot id')
     .meta({ description: 'The `id` of a free slot of the SAME doctor' }),
 });
+
+// Query string for GET /appointments, for example ?from=2026-12-22&to=2026-12-22&status=booked
+// Dates are clinic (Indian) calendar dates, like in the slots list. A fake date is rejected.
+const clinicDate = z
+  .string()
+  .refine((text) => parseClinicDate(text) !== null, 'Use a real date as YYYY-MM-DD');
+
+export const appointmentListSchema = z.object({
+  status: z
+    .enum(APPOINTMENT_STATUSES)
+    .optional()
+    .meta({ description: 'Only appointments with this status (default: all statuses)' }),
+  from: clinicDate
+    .optional()
+    .meta({ description: 'First day included, default today', example: '2026-12-22' }),
+  to: clinicDate.optional().meta({
+    description: 'Last day included. Default: no end date. At most 366 days after `from`',
+    example: '2026-12-28',
+  }),
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+export type AppointmentListInput = z.infer<typeof appointmentListSchema>;

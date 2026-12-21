@@ -3,12 +3,14 @@ import { authenticate } from '../middleware/authenticate';
 import { requireRole } from '../middleware/require-role';
 import {
   appointmentIdSchema,
+  appointmentListSchema,
   bookAppointmentSchema,
   rescheduleSchema,
 } from '../schemas/appointments';
 import {
   bookAppointment,
   cancelAppointment,
+  listAppointments,
   rescheduleAppointment,
 } from '../services/appointment.service';
 import type { AuthConfig } from '../services/token.service';
@@ -16,6 +18,15 @@ import type { AuthConfig } from '../services/token.service';
 // Everything here needs a login.
 export function createAppointmentsRouter(auth: AuthConfig): Router {
   const router = Router();
+
+  // GET /appointments?from=2026-12-22&to=2026-12-22&status=booked&page=1&limit=20
+  // "My appointments" for a patient, "my day" for a doctor (decision 055). The page is always the
+  // one of the person in the token; there is no id in the URL to change.
+  router.get('/', authenticate(auth), requireRole('patient', 'doctor'), async (req, res) => {
+    const query = appointmentListSchema.parse(req.query);
+    const { id, role } = req.user!;
+    res.json(await listAppointments({ id, role: role as 'patient' | 'doctor' }, query));
+  });
 
   // POST /appointments   { "slotId": "...", "reason": "..." }
   // Booking is for patients only (decision 050). The patient is the person in the token, never an
