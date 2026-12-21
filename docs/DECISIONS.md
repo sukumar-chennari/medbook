@@ -316,3 +316,12 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **Why:** the index only refuses us when the slot already has a booked appointment, so the slot is not ours to give back. Leaving it `booked` also repairs a slot that wrongly said `free`. Before this, the patient got a 500 and the slot was set back to `free`, which kept the inconsistency.
 - **Still true:** any other failure (a database hiccup) still gives the slot back, as in decision 051.
 - **Shared helper:** `isDuplicateKeyError` now lives in `lib/errors.ts`, used by auth and booking.
+
+## 053. Cancelling an appointment (step 2e, first half)
+
+- **Chose:** `POST /appointments/:id/cancel`. The patient who booked it, or the doctor it is with, may cancel. Admins get 403 for now. Not allowed once the appointment has started.
+- **Two steps, in this order:** (1) one atomic update on the appointment, `booked` to `cancelled`, only if it is still booked, not started, and owned by the caller; (2) then the slot goes `booked` to `free`. Cancelling twice, or ten times at once, frees the slot once. If a late second cancel arrived after somebody else rebooked the slot, it is refused and the new patient keeps the slot.
+- **Why appointment first, slot second:** a crash between the two leaves a slot stuck as `booked` (same known gap as decision 051, one cleanup job fixes both). The other order could leave a free slot with a booked appointment on it, which is worse.
+- **Ownership answers 404, not 403:** an appointment that is not yours looks exactly like one that does not exist, so nobody can discover which appointment ids exist.
+- **Known limit:** if the doctor changed their week after the booking, the freed slot may be at a time they no longer work. To be fixed together with leave days.
+- **Next (separate step):** reschedule = book the new slot first, then cancel the old one, so a failed reschedule never leaves the patient with nothing.

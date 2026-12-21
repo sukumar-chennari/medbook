@@ -135,7 +135,7 @@ export function buildOpenApiSpec(): Json {
     tags: [
       { name: 'Health', description: 'Is the service and its dependencies up?' },
       { name: 'Doctors', description: 'Find doctors (public)' },
-      { name: 'Appointments', description: 'Book, (soon) cancel and list appointments' },
+      { name: 'Appointments', description: 'Book, cancel and (soon) list appointments' },
       { name: 'Auth', description: 'Register, log in, refresh, log out, who am I' },
     ],
     paths: {
@@ -349,6 +349,49 @@ export function buildOpenApiSpec(): Json {
             '409': errorResponse('The slot cannot be booked', {
               taken: ['SLOT_TAKEN', 'This slot is no longer available. Please pick another'],
               past: ['SLOT_IN_THE_PAST', 'This slot has already started'],
+            }),
+          },
+        },
+      },
+      '/appointments/{id}/cancel': {
+        post: {
+          tags: ['Appointments'],
+          summary: 'Cancel an appointment (its patient or its doctor)',
+          description:
+            'Cancels a **booked** appointment that has not started, and gives its slot back so ' +
+            'others can book it. Allowed for the patient who booked it and for the doctor it is ' +
+            'with. The appointment is cancelled in one atomic step, so tapping Cancel twice frees ' +
+            'the slot only once. An appointment that is not yours gets **404**, the same answer as ' +
+            'one that does not exist, so nobody can discover other people\u2019s appointment ids.',
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              description: 'Appointment id from the booking response',
+              schema: { type: 'string', pattern: '^[a-fA-F0-9]{24}$' },
+              example: '65f1c0a8e4b0a1b2c3d4e5f8',
+            },
+          ],
+          responses: {
+            '200': { description: 'Cancelled', ...jsonBody(ref('AppointmentResponse')) },
+            '400': validationError,
+            '401': errorResponse('Missing, invalid or expired token', {
+              noToken: ['NO_TOKEN', 'Send an access token as "Authorization: Bearer <token>"'],
+            }),
+            '403': errorResponse('Logged in, but as an admin', {
+              forbidden: ['FORBIDDEN', 'You do not have permission to do this'],
+            }),
+            '404': errorResponse('No such appointment, or it is not yours', {
+              notFound: ['APPOINTMENT_NOT_FOUND', 'No appointment with this id'],
+            }),
+            '409': errorResponse('It cannot be cancelled any more', {
+              notCancellable: [
+                'APPOINTMENT_NOT_CANCELLABLE',
+                'This appointment is already cancelled or completed',
+              ],
+              started: ['APPOINTMENT_STARTED', 'This appointment has already started'],
             }),
           },
         },
