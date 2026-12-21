@@ -1,3 +1,4 @@
+import type { Types } from 'mongoose';
 import { AppError, isDuplicateKeyError } from '../lib/errors';
 import { Appointment } from '../models/appointment';
 import { Slot } from '../models/slot';
@@ -11,6 +12,29 @@ export interface BookedAppointment {
   status: string;
   reason: string;
   createdAt: Date;
+}
+
+// Turns a database row into the shape the API returns (ids as plain strings).
+function toBookedAppointment(appointment: {
+  id: string;
+  doctorId: Types.ObjectId;
+  slotId: Types.ObjectId;
+  start: Date;
+  end: Date;
+  status: string;
+  reason?: string | null;
+  createdAt: Date;
+}): BookedAppointment {
+  return {
+    id: appointment.id,
+    doctorId: appointment.doctorId.toString(),
+    slotId: appointment.slotId.toString(),
+    start: appointment.start,
+    end: appointment.end,
+    status: appointment.status,
+    reason: appointment.reason ?? '',
+    createdAt: appointment.createdAt,
+  };
 }
 
 // Books one slot for one patient.
@@ -47,16 +71,7 @@ export async function bookAppointment(
       end: slot.end,
       reason,
     });
-    return {
-      id: appointment.id,
-      doctorId: appointment.doctorId.toString(),
-      slotId: appointment.slotId.toString(),
-      start: appointment.start,
-      end: appointment.end,
-      status: appointment.status,
-      reason: appointment.reason ?? '',
-      createdAt: appointment.createdAt,
-    };
+    return toBookedAppointment(appointment);
   } catch (err) {
     // A duplicate key means the slot ALREADY has a booked appointment (the unique index refused
     // ours). So the slot belongs to someone and must stay "booked": leave it alone, which also
@@ -84,4 +99,60 @@ async function whyNotBookable(slotId: string, now: Date): Promise<AppError> {
 
 function slotTaken(): AppError {
   return new AppError(409, 'SLOT_TAKEN', 'This slot is no longer available. Please pick another');
+}
+
+// Who may cancel: the patient who booked it, or the doctor it is with. `actor` comes from the
+// access token, never from the request body.
+export interface CancelActor {
+  id: string;
+  role: 'patient' | 'doctor';
+}
+
+// Cancels one appointment (step 2e, decision 053). Same trick as booking, in reverse:
+//   1. ONE atomic update on the appointment: "find it only if it is still booked, has not started
+//      and is the actor's, and mark it cancelled". Tap Cancel twice, or ten times at once, and only
+//      one command finds it. The rest find nothing.
+//   2. THEN give the slot back. Appointment first, slot second: a crash in between leaves a slot
+//      stuck as "booked" (the known gap of decision 051), never a free slot with a booked
+//      appointment on it.
+export async function cancelAppointment(
+  actor: CancelActor,
+  appointmentId: string,
+  now: Date = new Date(),
+): Promise<BookedAppointment> {
+  // "Is it yours?" is part of the search itself, so someone else's appointment is simply not found.
+  const owner = actor.role === 'patient' ? { patientId: actor.id } : { doctorId: actor.id };
+
+  const appointment = await Appointment.findOneAndUpdate(
+    { _id: appointmentId, ...owner, status: 'booked', start: { $gt: now } },
+    { $set: { status: 'cancelled' } },
+    { returnDocument: 'after' },
+  );
+
+  if (!appointment) throw await whyNotCancellable(owner, appointmentId);
+
+  // Only free the slot if it is still the one we booked. A late, repeated cancel never gets here,
+  // so it can never free a slot that somebody else has booked in the meantime.
+  await Slot.updateOne({ _id: appointment.slotId, status: 'booked' }, { $set: { status: 'free' } });
+
+  return toBookedAppointment(appointment);
+}
+
+// The atomic update found nothing. Look again, only to give a helpful answer.
+async function whyNotCancellable(
+  owner: { patientId: string } | { doctorId: string },
+  appointmentId: string,
+): Promise<AppError> {
+  const appointment = await Appointment.findOne({ _id: appointmentId, ...owner }).lean();
+  // Not found and not-yours get the same answer on purpose: a stranger learns nothing.
+  if (!appointment)
+    return new AppError(404, 'APPOINTMENT_NOT_FOUND', 'No appointment with this id');
+  if (appointment.status !== 'booked') {
+    return new AppError(
+      409,
+      'APPOINTMENT_NOT_CANCELLABLE',
+      'This appointment is already cancelled or completed',
+    );
+  }
+  return new AppError(409, 'APPOINTMENT_STARTED', 'This appointment has already started');
 }

@@ -16,3 +16,8 @@ export const bookAppointmentSchema = z.object({
 });
 
 export type BookAppointmentInput = z.infer<typeof bookAppointmentSchema>;
+
+// The id in the path of /appointments/:id/... (24 hexadecimal characters).
+export const appointmentIdSchema = z.object({
+  id: z.string().regex(/^[a-f\d]{24}$/i, 'Invalid appointment id'),
+});
