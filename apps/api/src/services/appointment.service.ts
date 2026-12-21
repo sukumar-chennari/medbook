@@ -1,7 +1,18 @@
 import type { Types } from 'mongoose';
+import {
+  CLINIC_TIMEZONE,
+  addClinicDays,
+  clinicDateOf,
+  clinicTimeToUtc,
+  daysBetween,
+  parseClinicDate,
+} from '../lib/clinic-time';
 import { AppError, isDuplicateKeyError } from '../lib/errors';
 import { Appointment } from '../models/appointment';
+import { DoctorProfile } from '../models/doctor-profile';
 import { Slot } from '../models/slot';
+import { User } from '../models/user';
+import type { AppointmentListInput } from '../schemas/appointments';
 
 export interface BookedAppointment {
   id: string;
@@ -213,4 +224,118 @@ export async function rescheduleAppointment(
     );
     throw err;
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Step 2f: "my appointments" (patient) and "my day" (doctor), decision 055.
+// ---------------------------------------------------------------------------------------------
+const MAX_HISTORY_DAYS = 366;
+
+export interface AppointmentListItem extends BookedAppointment {
+  // A patient's list shows the doctor; a doctor's list shows the patient. Never an email.
+  doctor?: { id: string; name: string; speciality: string };
+  patient?: { id: string; name: string };
+}
+
+// The list is always the page of the person in the token. There is no way to name somebody else:
+// a patient is filtered by patientId, a doctor by doctorId. Soonest first.
+export async function listAppointments(
+  actor: CancelActor,
+  query: AppointmentListInput,
+  now: Date = new Date(),
+) {
+  // The schema already checked both are real dates, so parsing cannot fail here.
+  const from = query.from ? parseClinicDate(query.from)! : clinicDateOf(now);
+  const to = query.to ? parseClinicDate(query.to)! : null;
+  if (to) {
+    const span = daysBetween(from, to);
+    if (span < 0) {
+      throw new AppError(400, 'INVALID_DATE_RANGE', '"from" must not be after "to"');
+    }
+    if (span >= MAX_HISTORY_DAYS) {
+      throw new AppError(
+        400,
+        'INVALID_DATE_RANGE',
+        `Ask for at most ${MAX_HISTORY_DAYS} days at a time`,
+      );
+    }
+  }
+
+  const owner = actor.role === 'patient' ? { patientId: actor.id } : { doctorId: actor.id };
+  const filter = {
+    ...owner,
+    ...(query.status ? { status: query.status } : {}),
+    // From the start of the first day up to (not including) the start of the day after the last.
+    start: {
+      $gte: clinicTimeToUtc(from, 0),
+      ...(to ? { $lt: clinicTimeToUtc(addClinicDays(to, 1), 0) } : {}),
+    },
+  };
+
+  const [total, rows] = await Promise.all([
+    Appointment.countDocuments(filter),
+    Appointment.find(filter)
+      .sort({ start: 1, _id: 1 }) // _id breaks ties, so paging never repeats or skips a row
+      .skip((query.page - 1) * query.limit)
+      .limit(query.limit)
+      .lean(),
+  ]);
+
+  // One extra query for all the names on this page (not one per row).
+  const doctors =
+    actor.role === 'patient'
+      ? new Map(
+          (
+            await DoctorProfile.find({ userId: { $in: rows.map((r) => r.doctorId) } })
+              .select('userId name speciality')
+              .lean()
+          ).map((d) => [d.userId.toString(), d]),
+        )
+      : null;
+  const patients =
+    actor.role === 'doctor'
+      ? new Map(
+          (
+            await User.find({ _id: { $in: rows.map((r) => r.patientId) } })
+              .select('name')
+              .lean()
+          ).map((u) => [u._id.toString(), u]),
+        )
+      : null;
+
+  const appointments: AppointmentListItem[] = rows.map((row) => {
+    const item: AppointmentListItem = {
+      id: row._id.toString(),
+      doctorId: row.doctorId.toString(),
+      slotId: row.slotId.toString(),
+      start: row.start,
+      end: row.end,
+      status: row.status,
+      reason: row.reason ?? '',
+      createdAt: row.createdAt,
+    };
+    if (doctors) {
+      const doctor = doctors.get(row.doctorId.toString());
+      item.doctor = {
+        id: row.doctorId.toString(),
+        name: doctor?.name ?? 'Unknown doctor',
+        speciality: doctor?.speciality ?? '',
+      };
+    }
+    if (patients) {
+      item.patient = {
+        id: row.patientId.toString(),
+        name: patients.get(row.patientId.toString())?.name ?? 'Unknown patient',
+      };
+    }
+    return item;
+  });
+
+  return {
+    timezone: CLINIC_TIMEZONE,
+    page: query.page,
+    limit: query.limit,
+    total,
+    appointments,
+  };
 }

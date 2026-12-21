@@ -55,4 +55,11 @@ describe('Appointment model', () => {
       Appointment.create(appointment(slotId, { reason: 'x'.repeat(501) })),
     ).rejects.toThrow(/reason/);
   });
+
+  it('has indexes for the history lists (by patient and by doctor, sorted by time)', async () => {
+    const keys = (await Appointment.collection.indexes()).map((index) => JSON.stringify(index.key));
+
+    expect(keys).toContain(JSON.stringify({ patientId: 1, start: 1 }));
+    expect(keys).toContain(JSON.stringify({ doctorId: 1, start: 1 }));
+  });
 });

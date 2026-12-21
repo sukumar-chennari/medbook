@@ -135,7 +135,7 @@ export function buildOpenApiSpec(): Json {
     tags: [
       { name: 'Health', description: 'Is the service and its dependencies up?' },
       { name: 'Doctors', description: 'Find doctors (public)' },
-      { name: 'Appointments', description: 'Book, cancel and (soon) list appointments' },
+      { name: 'Appointments', description: 'Book, cancel, reschedule and list appointments' },
       { name: 'Auth', description: 'Register, log in, refresh, log out, who am I' },
     ],
     paths: {
@@ -323,6 +323,66 @@ export function buildOpenApiSpec(): Json {
         },
       },
       '/appointments': {
+        get: {
+          tags: ['Appointments'],
+          summary: 'My appointments (patient) or my day (doctor)',
+          description:
+            'Returns the appointments of the person in the token, soonest first: a patient sees ' +
+            'the ones they booked (with the doctor\u2019s name and speciality), a doctor sees the ' +
+            'ones with them (with the patient\u2019s name and the reason). Nobody else\u2019s ' +
+            'appointments, and never an email address. `from` and `to` are Indian calendar ' +
+            'dates; by default the list starts today and has no end date. For a doctor\u2019s ' +
+            'day, send the same date as `from` and `to`. All statuses are included unless you ' +
+            'filter. Needs a patient or doctor token (seeded: asha.patient@example.com or ' +
+            'anika.rao@example.com).',
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: 'status',
+              in: 'query',
+              description: 'Only this status (default: all)',
+              schema: { type: 'string', enum: [...APPOINTMENT_STATUSES] },
+            },
+            {
+              name: 'from',
+              in: 'query',
+              description: 'First day included, YYYY-MM-DD (default today)',
+              schema: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+              example: '2026-12-22',
+            },
+            {
+              name: 'to',
+              in: 'query',
+              description: 'Last day included, YYYY-MM-DD (default: no end). At most 366 days',
+              schema: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+              example: '2026-12-28',
+            },
+            {
+              name: 'page',
+              in: 'query',
+              description: 'Page number, starting at 1',
+              schema: { type: 'integer', minimum: 1, default: 1 },
+            },
+            {
+              name: 'limit',
+              in: 'query',
+              description: 'Appointments per page',
+              schema: { type: 'integer', minimum: 1, maximum: 50, default: 20 },
+            },
+          ],
+          responses: {
+            '200': { description: 'A page of appointments', ...jsonBody(ref('AppointmentList')) },
+            '400': errorResponse('Bad input, or a date range that runs backwards or is too long', {
+              invalidRange: ['INVALID_DATE_RANGE', '"from" must not be after "to"'],
+            }),
+            '401': errorResponse('Missing, invalid or expired token', {
+              noToken: ['NO_TOKEN', 'Send an access token as "Authorization: Bearer <token>"'],
+            }),
+            '403': errorResponse('Logged in, but as an admin', {
+              forbidden: ['FORBIDDEN', 'You do not have permission to do this'],
+            }),
+          },
+        },
         post: {
           tags: ['Appointments'],
           summary: 'Book a slot (patients only)',
@@ -628,6 +688,52 @@ export function buildOpenApiSpec(): Json {
             status: { type: 'string', enum: [...APPOINTMENT_STATUSES], example: 'booked' },
             reason: { type: 'string', example: 'Chest discomfort when climbing stairs' },
             createdAt: { type: 'string', format: 'date-time' },
+          },
+        },
+        AppointmentListItem: {
+          type: 'object',
+          required: ['id', 'doctorId', 'slotId', 'start', 'end', 'status', 'reason', 'createdAt'],
+          properties: {
+            id: { type: 'string', example: '65f1c0a8e4b0a1b2c3d4e5f8' },
+            doctorId: { type: 'string', example: '65f1c0a8e4b0a1b2c3d4e5f6' },
+            slotId: { type: 'string', example: '65f1c0a8e4b0a1b2c3d4e5f7' },
+            start: { type: 'string', format: 'date-time', example: '2026-12-22T04:30:00.000Z' },
+            end: { type: 'string', format: 'date-time', example: '2026-12-22T05:00:00.000Z' },
+            status: { type: 'string', enum: [...APPOINTMENT_STATUSES], example: 'booked' },
+            reason: { type: 'string', example: 'Chest discomfort when climbing stairs' },
+            createdAt: { type: 'string', format: 'date-time' },
+            doctor: {
+              type: 'object',
+              description: 'Only in a patient\u2019s list',
+              properties: {
+                id: { type: 'string' },
+                name: { type: 'string', example: 'Anika Rao' },
+                speciality: { type: 'string', example: 'Cardiology' },
+              },
+            },
+            patient: {
+              type: 'object',
+              description: 'Only in a doctor\u2019s list',
+              properties: {
+                id: { type: 'string' },
+                name: { type: 'string', example: 'Asha Patient' },
+              },
+            },
+          },
+        },
+        AppointmentList: {
+          type: 'object',
+          required: ['timezone', 'page', 'limit', 'total', 'appointments'],
+          properties: {
+            timezone: { type: 'string', example: 'Asia/Kolkata' },
+            page: { type: 'integer', example: 1 },
+            limit: { type: 'integer', example: 20 },
+            total: {
+              type: 'integer',
+              description: 'How many appointments match in all, across every page',
+              example: 3,
+            },
+            appointments: { type: 'array', items: ref('AppointmentListItem') },
           },
         },
         RescheduleRequest: fromZod(rescheduleSchema),

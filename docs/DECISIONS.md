@@ -333,3 +333,12 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **Same doctor only** (`400 DIFFERENT_DOCTOR`); the same slot is refused (`400 SAME_SLOT`). Moving to another doctor is a new booking plus a cancel. The reason text is carried over.
 - **No new database rule needed:** reschedule is built from booking and cancel, so it inherits their race safety. Tests: 10 reschedules of one appointment at once give one winner and no leaked slots; two patients after the same new slot give one winner and the loser keeps the old appointment.
 - **Known gap (same as 051 and 053):** if the undo itself fails, or the server crashes between the steps, a slot can stay stuck as `booked`, or the patient briefly holds both. A cleanup job will repair this later.
+
+## 055. History lists: one endpoint, the page of the person in the token
+
+- **Chose:** `GET /appointments`. A patient gets the appointments where they are the patient (with the doctor's name and speciality); a doctor gets the ones where they are the doctor (with the patient's name and the reason). Admins get 403 for now. The filter comes from the access token, so there is no id in the URL that could name somebody else's page.
+- **Filters:** `from` and `to` are Indian calendar dates, cut at Indian midnight (a doctor's "my day" is `from=to=that date`). Default: start today, no end date. `status` is optional (default: all statuses, so cancelled ones show too). `page` and `limit` (at most 50). At most 366 days between `from` and `to`. Soonest first, with the id as a tie-breaker so paging never repeats or skips a row.
+- **Privacy:** only names (and the reason, for the doctor). Never an email address. The names come from one extra query per page, not one per row.
+- **Indexes:** `(patientId, start)` and `(doctorId, start)`, exactly what these lists filter and sort by.
+- **Why one endpoint for both roles:** less code, and a single tool for the AI agent later.
+- **Not done yet, on purpose:** a rate limit for this endpoint, and an admin view of all appointments (comes with the admin features).
