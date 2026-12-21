@@ -1,9 +1,44 @@
-// Placeholder. The real UI (routing, data fetching, forms) is built in Phase 3.
-export function App() {
+import { useEffect } from 'react';
+import { Link, Route, Routes } from 'react-router';
+import { Layout } from './components/Layout';
+import { LoginPage } from './features/auth/LoginPage';
+import { RegisterPage } from './features/auth/RegisterPage';
+import { RequireAuth } from './features/auth/RequireAuth';
+import { DoctorSearchPage } from './features/doctors/DoctorSearchPage';
+import { refreshSession } from './lib/api';
+import { useAuthStore } from './stores/auth';
+
+function NotFound() {
   return (
-    <main style={{ fontFamily: 'system-ui, sans-serif', padding: 32 }}>
-      <h1>MedBook</h1>
-      <p>Phase 0: the web app is running.</p>
+    <main className="p-10 text-center">
+      <h1 className="text-xl font-semibold">Page not found</h1>
+      <Link to="/" className="mt-3 inline-block text-teal-700 hover:underline">
+        Go home
+      </Link>
     </main>
+  );
+}
+
+export function App() {
+  // When the page opens (or reloads) the access token is gone from memory. Ask the API for a new one
+  // with the refresh cookie. If that fails, nobody is logged in. (refreshSession shares one request,
+  // so React StrictMode running this effect twice in development does not refresh twice.)
+  useEffect(() => {
+    void refreshSession().then((ok) => {
+      if (!ok) useAuthStore.getState().clearSession();
+    });
+  }, []);
+
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/register" element={<RegisterPage />} />
+      <Route element={<RequireAuth />}>
+        <Route element={<Layout />}>
+          <Route index element={<DoctorSearchPage />} />
+        </Route>
+      </Route>
+      <Route path="*" element={<NotFound />} />
+    </Routes>
   );
 }

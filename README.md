@@ -5,7 +5,7 @@ A medical appointment and pharmacy platform. Portfolio project: **synthetic data
 Stack: React + TypeScript (Vite), Node.js + Express, MongoDB, Redis + BullMQ, Docker Compose.
 Project plan and rules: [CLAUDE.md](CLAUDE.md). Why things were chosen: [docs/DECISIONS.md](docs/DECISIONS.md).
 
-> Status: **Phase 1 (auth) in progress**. The API has `/health`, register, login, refresh, logout, `/auth/me`, role guards and Swagger docs. Register, login and refresh are rate limited per IP with Redis. **Phase 2 (doctors and booking)** is under way: doctor search, weekly availability, free slots and booking (`POST /appointments`, double booking is blocked by an atomic slot update) are in; cancel, reschedule and history come next. Worker and web are placeholders.
+> Status: **Phase 2 (doctors and booking) API is complete, Phase 3 (web app) has started.** The API has register, login, refresh, logout, role guards, Redis rate limits, doctor search, weekly availability, free slots, booking, cancel, reschedule and appointment history lists, all documented in Swagger. The web app (React) has login, register and a doctor search page. Booking screens, dashboards and the worker come next.
 
 ## Run locally in 5 minutes
 

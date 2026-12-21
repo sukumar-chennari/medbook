@@ -342,3 +342,15 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **Indexes:** `(patientId, start)` and `(doctorId, start)`, exactly what these lists filter and sort by.
 - **Why one endpoint for both roles:** less code, and a single tool for the AI agent later.
 - **Not done yet, on purpose:** a rate limit for this endpoint, and an admin view of all appointments (comes with the admin features).
+
+## 056. The web app: stack and how login works in the browser (Phase 3, first slice)
+
+- **Chose:** React 19 + Vite, React Router (library mode), TanStack Query for server data, Zustand for the logged-in user, React Hook Form + Zod for forms, Tailwind CSS for styling.
+- **Rejected:** Redux Toolkit (much more code for one small piece of state), React Context (more boilerplate, re-renders every consumer), CSS Modules and Mantine (less of a keyword in job posts, or you learn the library more than the CSS).
+- **Server data vs. app state:** doctors, slots and appointments live on the server, so TanStack Query fetches, caches and refetches them. Zustand holds only "who is logged in" and the access token. Mixing the two in one store is the most common beginner mistake.
+- **Token handling:** the 15-minute access token lives in memory only (never `localStorage`, which any injected script can read). The refresh token is the httpOnly cookie the API already sets. When the page opens, the app calls `POST /auth/refresh` to get a new access token, so a reload keeps you logged in.
+- **One refresh at a time:** the API rotates the refresh token on every use and treats reuse as theft. If several requests fail with 401 together, all of them wait for a single shared refresh request, then retry once. This also stops React StrictMode (which runs effects twice in development) from logging the user out.
+- **Route guard is only for comfort:** `RequireAuth` sends anonymous visitors to `/login`, but the API is what really protects data.
+- **Register logs you in:** the API's register returns only the user, so the web app calls login right after.
+- **Form rules are repeated on purpose:** the browser checks with Zod for fast feedback, and the API checks again. Later a shared package can hold one copy.
+- **Not done yet:** web tests (React Testing Library), booking screens, doctor and admin dashboards, a production build served by Nginx (Phase 5).
