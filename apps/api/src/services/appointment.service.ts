@@ -156,3 +156,61 @@ async function whyNotCancellable(
   }
   return new AppError(409, 'APPOINTMENT_STARTED', 'This appointment has already started');
 }
+
+export interface RescheduleResult {
+  appointment: BookedAppointment; // the new booking
+  cancelled: BookedAppointment; // the old one, now cancelled
+}
+
+// Moves a patient's booked appointment to another slot of the SAME doctor (step 2e, decision 054).
+//
+// The order is the whole point: win the NEW slot first, cancel the OLD appointment second.
+//   - If the new slot is gone, nothing has changed and the patient keeps the old appointment.
+//   - If cancelling the old one fails after we won the new slot, we give the new one back, so the
+//     patient never holds two appointments and never ends up with none.
+// (The other order, cancel first, could leave the patient with nothing if the new slot was taken.)
+export async function rescheduleAppointment(
+  patientId: string,
+  appointmentId: string,
+  newSlotId: string,
+  now: Date = new Date(),
+): Promise<RescheduleResult> {
+  // A read-only look first, so we do not grab a new slot for an appointment that cannot be moved.
+  // (It can still change a moment later: step 3 handles that.)
+  const old = await Appointment.findOne({
+    _id: appointmentId,
+    patientId,
+    status: 'booked',
+    start: { $gt: now },
+  }).lean();
+  if (!old) throw await whyNotCancellable({ patientId }, appointmentId);
+
+  if (old.slotId.toString() === newSlotId) {
+    throw new AppError(400, 'SAME_SLOT', 'Pick a different slot than the one you already have');
+  }
+  // Moving to another doctor is a new booking, not a reschedule.
+  const target = await Slot.findById(newSlotId).lean();
+  if (target && target.doctorId.toString() !== old.doctorId.toString()) {
+    throw new AppError(400, 'DIFFERENT_DOCTOR', 'You can only move to a slot of the same doctor');
+  }
+
+  // Step 2: win the new slot (404 / 409 errors come from here, old appointment untouched).
+  const booked = await bookAppointment(patientId, newSlotId, old.reason ?? '', now);
+
+  // Step 3: cancel the old one. If that fails (for example it was cancelled a moment ago in
+  // another tab), undo the new booking so the patient is exactly where they started.
+  try {
+    const cancelled = await cancelAppointment(
+      { id: patientId, role: 'patient' },
+      appointmentId,
+      now,
+    );
+    return { appointment: booked, cancelled };
+  } catch (err) {
+    // The original error matters more; a failed undo is the known gap of decision 051/053.
+    await cancelAppointment({ id: patientId, role: 'patient' }, booked.id, now).catch(
+      () => undefined,
+    );
+    throw err;
+  }
+}

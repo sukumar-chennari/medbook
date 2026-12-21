@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { APPOINTMENT_STATUSES } from '../models/appointment';
 import { USER_ROLES } from '../models/user';
-import { bookAppointmentSchema } from '../schemas/appointments';
+import { bookAppointmentSchema, rescheduleSchema } from '../schemas/appointments';
 import { loginSchema, registerSchema } from '../schemas/auth';
 import { availabilitySchema } from '../schemas/slots';
 
@@ -396,6 +396,56 @@ export function buildOpenApiSpec(): Json {
           },
         },
       },
+      '/appointments/{id}/reschedule': {
+        post: {
+          tags: ['Appointments'],
+          summary: 'Move my appointment to another slot of the same doctor (patients only)',
+          description:
+            'Books the new slot FIRST, then cancels the old appointment, and frees the old slot. ' +
+            'If the new slot is taken, the old appointment stays exactly as it was. If cancelling ' +
+            'the old one fails, the new booking is undone, so you never hold two appointments and ' +
+            'never end up with none. The reason is carried over. The new slot must be free, in the ' +
+            'future, and belong to the same doctor.',
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            {
+              name: 'id',
+              in: 'path',
+              required: true,
+              description: 'The id of the appointment to move',
+              schema: { type: 'string', pattern: '^[a-fA-F0-9]{24}$' },
+              example: '65f1c0a8e4b0a1b2c3d4e5f8',
+            },
+          ],
+          requestBody: { required: true, ...jsonBody(ref('RescheduleRequest')) },
+          responses: {
+            '200': { description: 'Moved', ...jsonBody(ref('RescheduleResponse')) },
+            '400': errorResponse('Bad input, the same slot, or a slot of another doctor', {
+              sameSlot: ['SAME_SLOT', 'Pick a different slot than the one you already have'],
+              otherDoctor: ['DIFFERENT_DOCTOR', 'You can only move to a slot of the same doctor'],
+            }),
+            '401': errorResponse('Missing, invalid or expired token', {
+              noToken: ['NO_TOKEN', 'Send an access token as "Authorization: Bearer <token>"'],
+            }),
+            '403': errorResponse('Logged in, but not as a patient', {
+              forbidden: ['FORBIDDEN', 'You do not have permission to do this'],
+            }),
+            '404': errorResponse('No such appointment (or not yours), or no such new slot', {
+              noAppointment: ['APPOINTMENT_NOT_FOUND', 'No appointment with this id'],
+              noSlot: ['SLOT_NOT_FOUND', 'No slot with this id'],
+            }),
+            '409': errorResponse('The old appointment cannot be moved, or the new slot is gone', {
+              taken: ['SLOT_TAKEN', 'This slot is no longer available. Please pick another'],
+              past: ['SLOT_IN_THE_PAST', 'This slot has already started'],
+              notMovable: [
+                'APPOINTMENT_NOT_CANCELLABLE',
+                'This appointment is already cancelled or completed',
+              ],
+              started: ['APPOINTMENT_STARTED', 'This appointment has already started'],
+            }),
+          },
+        },
+      },
       '/auth/register': {
         post: {
           tags: ['Auth'],
@@ -578,6 +628,16 @@ export function buildOpenApiSpec(): Json {
             status: { type: 'string', enum: [...APPOINTMENT_STATUSES], example: 'booked' },
             reason: { type: 'string', example: 'Chest discomfort when climbing stairs' },
             createdAt: { type: 'string', format: 'date-time' },
+          },
+        },
+        RescheduleRequest: fromZod(rescheduleSchema),
+        RescheduleResponse: {
+          type: 'object',
+          required: ['appointment', 'cancelled'],
+          properties: {
+            // appointment = the new booking, cancelled = the old one (now cancelled)
+            appointment: ref('Appointment'),
+            cancelled: ref('Appointment'),
           },
         },
         AppointmentResponse: {

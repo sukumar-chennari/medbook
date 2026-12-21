@@ -21,3 +21,12 @@ export type BookAppointmentInput = z.infer<typeof bookAppointmentSchema>;
 export const appointmentIdSchema = z.object({
   id: z.string().regex(/^[a-f\d]{24}$/i, 'Invalid appointment id'),
 });
+
+// Body of POST /appointments/:id/reschedule. Only the new slot: the patient comes from the token,
+// the reason is carried over from the old appointment.
+export const rescheduleSchema = z.object({
+  slotId: z
+    .string()
+    .regex(/^[a-f\d]{24}$/i, 'Invalid slot id')
+    .meta({ description: 'The `id` of a free slot of the SAME doctor' }),
+});
