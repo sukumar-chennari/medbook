@@ -309,3 +309,10 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **Chose:** if saving the appointment fails after the slot was claimed, the code sets the slot back to `free` (only if it is still `booked`).
 - **Why:** MongoDB transactions need a replica set, and our Docker MongoDB is a single server. Adding one is possible later (decision to revisit before deploy).
 - **Known gap:** if the server crashes between the two steps, the slot stays `booked` with no appointment. A cleanup job can find such slots later (booked slot without a booked appointment).
+
+## 052. A duplicate-key error while booking is a lost race, not a crash
+
+- **Chose:** if saving the appointment is refused by the unique index (error 11000), the answer is `409 SLOT_TAKEN`, and the slot is left `booked`.
+- **Why:** the index only refuses us when the slot already has a booked appointment, so the slot is not ours to give back. Leaving it `booked` also repairs a slot that wrongly said `free`. Before this, the patient got a 500 and the slot was set back to `free`, which kept the inconsistency.
+- **Still true:** any other failure (a database hiccup) still gives the slot back, as in decision 051.
+- **Shared helper:** `isDuplicateKeyError` now lives in `lib/errors.ts`, used by auth and booking.
