@@ -365,3 +365,12 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **Cache key includes the user id** for the appointment list, so a second person on the same browser can never be shown the first person's cached list.
 - **Buttons follow the data:** patients see Reschedule and Cancel, doctors see Cancel only, and neither is shown after the start time. The API enforces the same rules.
 - **Not done yet:** doctors editing their weekly hours, admin screens, web tests.
+
+## 058. The doctor's weekly hours screen (Phase 3, third slice)
+
+- **Chose:** `/availability`, doctors only. The whole week is edited as a local draft and sent in one `PUT /doctors/me/availability`, because that is how the API works: it replaces the week, so there is never a half-saved one.
+- **Draft versus saved:** the draft lives in component state and starts from the saved week. Save is enabled only when the draft differs from the saved week and every block is valid. A background refetch never overwrites what the doctor is typing.
+- **Dropdowns instead of free text:** the API accepts only full and half hours, so the screen offers only those. Most invalid input becomes impossible instead of being reported.
+- **Same rules checked twice:** end after start, and no overlap on the same day. In the browser for quick feedback (plain functions in `week.ts`, easy to test), in the API for safety.
+- **At most 3 blocks a day** in the screen. The API limits the whole week to 21.
+- **Known limit:** the last possible end time is 23:30, because the API's clock format has no 24:00.

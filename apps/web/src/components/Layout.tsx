@@ -12,7 +12,10 @@ export function Layout() {
   // Admins have no appointments of their own (the API answers 403), so no link for them.
   const links = [{ to: '/', label: 'Find a doctor' }];
   if (user?.role === 'patient') links.push({ to: '/appointments', label: 'My appointments' });
-  if (user?.role === 'doctor') links.push({ to: '/appointments', label: 'My patients' });
+  if (user?.role === 'doctor') {
+    links.push({ to: '/appointments', label: 'My patients' });
+    links.push({ to: '/availability', label: 'My hours' });
+  }
 
   async function onLogout() {
     await logout();
