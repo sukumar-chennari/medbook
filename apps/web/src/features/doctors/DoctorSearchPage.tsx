@@ -1,25 +1,31 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Link } from 'react-router';
+import { rupees } from '../../lib/format';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { searchDoctors, type Doctor } from './api';
 
 const PAGE_SIZE = 9;
 
-const rupees = new Intl.NumberFormat('en-IN', {
-  style: 'currency',
-  currency: 'INR',
-  maximumFractionDigits: 0,
-});
-
 function DoctorCard({ doctor }: { doctor: Doctor }) {
   return (
     <li className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
-      <h2 className="font-semibold">{doctor.name}</h2>
+      <h2 className="font-semibold">
+        <Link to={`/doctors/${doctor.id}`} className="hover:underline">
+          {doctor.name}
+        </Link>
+      </h2>
       <p className="text-sm font-medium text-teal-700">{doctor.speciality}</p>
       {doctor.bio && <p className="mt-2 line-clamp-3 text-sm text-slate-600">{doctor.bio}</p>}
       <p className="mt-3 text-sm text-slate-500">
         Consultation {rupees.format(doctor.consultationFee)}
       </p>
+      <Link
+        to={`/doctors/${doctor.id}`}
+        className="mt-3 inline-block text-sm font-medium text-teal-700 hover:underline"
+      >
+        See free times →
+      </Link>
     </li>
   );
 }
