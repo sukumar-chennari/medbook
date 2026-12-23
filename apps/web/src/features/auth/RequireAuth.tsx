@@ -9,7 +9,7 @@ export function RequireAuth() {
 
   if (status === 'loading') {
     return (
-      <p role="status" className="p-10 text-center text-slate-500">
+      <p role="status" className="p-10 text-center text-ink-soft">
         Loading…
       </p>
     );

@@ -1,4 +1,5 @@
 import type { ComponentProps } from 'react';
+import { input } from './styles';
 
 interface FieldProps extends ComponentProps<'input'> {
   label: string;
@@ -10,18 +11,18 @@ export function Field({ label, error, id, ...inputProps }: FieldProps) {
   const inputId = id ?? inputProps.name;
   return (
     <div>
-      <label htmlFor={inputId} className="mb-1 block text-sm font-medium text-slate-700">
+      <label htmlFor={inputId} className="mb-1.5 block font-semibold">
         {label}
       </label>
       <input
         id={inputId}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${inputId}-error` : undefined}
-        className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-teal-600 focus:ring-2 focus:ring-teal-600/30 focus:outline-none aria-invalid:border-red-500"
+        className={`${input} min-h-12`}
         {...inputProps}
       />
       {error && (
-        <p id={`${inputId}-error`} role="alert" className="mt-1 text-sm text-red-600">
+        <p id={`${inputId}-error`} role="alert" className="mt-1.5 text-alert">
           {error}
         </p>
       )}

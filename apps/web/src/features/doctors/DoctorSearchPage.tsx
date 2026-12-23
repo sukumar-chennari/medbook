@@ -1,32 +1,66 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { rupees } from '../../lib/format';
+import { Icon } from '../../components/Icon';
+import { Pager } from '../../components/Pager';
+import { errorBox, input, pageTitle, quietButton } from '../../components/styles';
+import { doctorName, rupees } from '../../lib/format';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { searchDoctors, type Doctor } from './api';
 
 const PAGE_SIZE = 9;
 
+// A small nameplate. Pointing at it turns the white plate into the blue one that heads the
+// doctor's own page. The link covers the whole plate, so there is one big target, not three.
 function DoctorCard({ doctor }: { doctor: Doctor }) {
   return (
-    <li className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
-      <h2 className="font-semibold">
-        <Link to={`/doctors/${doctor.id}`} className="hover:underline">
-          {doctor.name}
+    <li className="plate-light group relative flex flex-col rounded-xl p-7 hover:plate has-[a:focus-visible]:plate">
+      <h2 className="lettering text-2xl">
+        <Link
+          to={`/doctors/${doctor.id}`}
+          className="after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline-3 focus-visible:after:outline-offset-3 focus-visible:after:outline-enamel"
+        >
+          {doctorName(doctor.name)}
         </Link>
       </h2>
-      <p className="text-sm font-medium text-teal-700">{doctor.speciality}</p>
-      {doctor.bio && <p className="mt-2 line-clamp-3 text-sm text-slate-600">{doctor.bio}</p>}
-      <p className="mt-3 text-sm text-slate-500">
-        Consultation {rupees.format(doctor.consultationFee)}
+      <p className="mt-1 text-lg font-medium">{doctor.speciality}</p>
+      {doctor.bio && (
+        <p className="mt-3 line-clamp-3 text-ink-soft group-hover:text-white/90 group-has-[a:focus-visible]:text-white/90">
+          {doctor.bio}
+        </p>
+      )}
+      <p className="mt-auto flex items-center justify-between pt-6 font-semibold">
+        <span>{rupees.format(doctor.consultationFee)} a visit</span>
+        <Icon name="right" className="size-6" />
       </p>
-      <Link
-        to={`/doctors/${doctor.id}`}
-        className="mt-3 inline-block text-sm font-medium text-teal-700 hover:underline"
-      >
-        See free times →
-      </Link>
     </li>
+  );
+}
+
+// Shortcuts for the search box, taken from the doctors we really have.
+function SpecialityButtons({ value, onPick }: { value: string; onPick: (v: string) => void }) {
+  const { data } = useQuery({
+    queryKey: ['doctors', 'specialities'],
+    queryFn: () => searchDoctors({ q: '', page: 1, limit: 50 }),
+    staleTime: 5 * 60_000,
+  });
+  const names = [...new Set(data?.doctors.map((d) => d.speciality))].sort();
+  if (names.length < 2) return null;
+
+  return (
+    <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Specialities">
+      {names.map((name) => (
+        <button
+          key={name}
+          type="button"
+          aria-pressed={name === value}
+          onClick={() => onPick(name === value ? '' : name)}
+          className="min-h-10 rounded-md border border-line px-3.5 font-medium text-ink-soft hover:border-enamel hover:text-enamel aria-pressed:border-enamel aria-pressed:bg-enamel aria-pressed:text-white"
+        >
+          {name}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -43,68 +77,80 @@ export function DoctorSearchPage() {
     placeholderData: keepPreviousData,
   });
 
-  const totalPages = data ? Math.max(1, Math.ceil(data.total / data.limit)) : 1;
+  function search(value: string) {
+    setText(value);
+    setPage(1); // a new search starts on page 1
+  }
 
   return (
     <div>
-      <h1 className="text-2xl font-bold">Find a doctor</h1>
-      <p className="mt-1 text-sm text-slate-600">Search by name or speciality.</p>
+      <title>Find a doctor · MedBook</title>
+      <h1 className={pageTitle}>Find a doctor</h1>
 
       <label htmlFor="doctor-search" className="sr-only">
-        Search doctors
+        Search by name or speciality
       </label>
-      <input
-        id="doctor-search"
-        type="search"
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          setPage(1); // a new search starts on page 1
-        }}
-        placeholder="e.g. cardiology or Rao"
-        className="mt-4 block w-full max-w-md rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-teal-600 focus:ring-2 focus:ring-teal-600/30 focus:outline-none"
-      />
+      <div className="relative mt-6 max-w-2xl">
+        <Icon
+          name="search"
+          className="pointer-events-none absolute top-1/2 left-4 size-6 -translate-y-1/2 text-enamel"
+        />
+        <input
+          id="doctor-search"
+          type="search"
+          value={text}
+          onChange={(e) => search(e.target.value)}
+          placeholder="Name or speciality"
+          className={`${input} min-h-14 pl-13 text-lg`}
+        />
+      </div>
+      <SpecialityButtons value={text} onPick={search} />
 
-      <div className="mt-6" aria-live="polite">
-        {isPending && <p className="text-slate-500">Loading doctors…</p>}
+      <div className="mt-8" aria-live="polite" aria-busy={isPending}>
+        {isPending && (
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <span className="sr-only">Loading doctors</span>
+            {Array.from({ length: 6 }, (_, i) => (
+              <div key={i} className="skeleton h-56" />
+            ))}
+          </div>
+        )}
         {isError && (
-          <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+          <p role="alert" className={errorBox}>
             {error.message}
           </p>
         )}
         {data && data.doctors.length === 0 && (
-          <p className="text-slate-500">No doctors match “{q}”.</p>
+          <div className="py-10">
+            <p className="text-xl font-semibold">No doctor matches “{q}”.</p>
+            <p className="mt-1 text-ink-soft">
+              Try part of a name, or a speciality such as Cardiology.
+            </p>
+            <button
+              type="button"
+              className={`${quietButton} mt-3 -ml-4`}
+              onClick={() => search('')}
+            >
+              Show all doctors
+            </button>
+          </div>
         )}
         {data && data.doctors.length > 0 && (
           <>
             <ul
-              className={`grid gap-4 sm:grid-cols-2 lg:grid-cols-3 ${isPlaceholderData ? 'opacity-60' : ''}`}
+              className={`grid gap-5 transition-opacity sm:grid-cols-2 lg:grid-cols-3 ${isPlaceholderData ? 'opacity-50' : ''}`}
             >
               {data.doctors.map((d) => (
                 <DoctorCard key={d.id} doctor={d} />
               ))}
             </ul>
-            <nav className="mt-6 flex items-center gap-3 text-sm" aria-label="Pagination">
-              <button
-                type="button"
-                onClick={() => setPage((p) => p - 1)}
-                disabled={page <= 1}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 disabled:opacity-50"
-              >
-                Previous
-              </button>
-              <span>
-                Page {data.page} of {totalPages} · {data.total} doctors
-              </span>
-              <button
-                type="button"
-                onClick={() => setPage((p) => p + 1)}
-                disabled={page >= totalPages || isPlaceholderData}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 disabled:opacity-50"
-              >
-                Next
-              </button>
-            </nav>
+            <Pager
+              page={data.page}
+              total={data.total}
+              limit={data.limit}
+              busy={isPlaceholderData}
+              onChange={setPage}
+            />
           </>
         )}
       </div>

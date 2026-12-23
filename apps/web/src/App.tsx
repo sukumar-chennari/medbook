@@ -13,11 +13,18 @@ import { useAuthStore } from './stores/auth';
 
 function NotFound() {
   return (
-    <main className="p-10 text-center">
-      <h1 className="text-xl font-semibold">Page not found</h1>
-      <Link to="/" className="mt-3 inline-block text-teal-700 hover:underline">
-        Go home
-      </Link>
+    <main className="flex min-h-dvh items-center justify-center p-5">
+      <title>Page not found · MedBook</title>
+      <div className="plate w-full max-w-lg rounded-xl px-10 py-12">
+        <h1 className="lettering text-4xl">Page not found</h1>
+        <p className="mt-3 text-lg text-white/90">The link may be old or mistyped.</p>
+        <Link
+          to="/"
+          className="mt-6 inline-block font-semibold underline underline-offset-4 focus-visible:outline-marigold"
+        >
+          Go to the home page
+        </Link>
+      </div>
     </main>
   );
 }

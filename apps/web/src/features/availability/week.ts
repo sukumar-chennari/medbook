@@ -52,3 +52,18 @@ export function fingerprint(windows: AvailabilityWindow[]): string {
     .sort()
     .join('|');
 }
+
+// "13:30" -> "1:30 pm", the way times are written everywhere else in the app.
+export function clockLabel(clock: string): string {
+  const minutes = toMinutes(clock);
+  const hour = Math.floor(minutes / 60);
+  const pad = String(minutes % 60).padStart(2, '0');
+  return `${hour % 12 === 0 ? 12 : hour % 12}:${pad} ${hour < 12 ? 'am' : 'pm'}`;
+}
+
+// Working minutes in the week, counting only blocks that make sense.
+export function workingMinutes(windows: AvailabilityWindow[]): number {
+  return windows
+    .filter((w) => problemWith(w, windows) === null)
+    .reduce((sum, w) => sum + toMinutes(w.endTime) - toMinutes(w.startTime), 0);
+}

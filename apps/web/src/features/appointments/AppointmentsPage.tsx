@@ -1,7 +1,8 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useLocation } from 'react-router';
-import { errorBox, secondaryButton } from '../../components/styles';
+import { Link, useLocation } from 'react-router';
+import { Pager } from '../../components/Pager';
+import { errorBox, pageTitle, primaryButton } from '../../components/styles';
 import { addDays, clinicToday } from '../../lib/clinic-time';
 import { useAuthStore } from '../../stores/auth';
 import { listAppointments, type ListParams } from './api';
@@ -22,6 +23,12 @@ function filtersFor(view: View): Pick<ListParams, 'from' | 'to' | 'status'> {
 
 const labels: Record<View, string> = { today: 'Today', upcoming: 'Upcoming', all: 'All' };
 
+const emptyText: Record<View, string> = {
+  today: 'Nobody is booked today.',
+  upcoming: 'No visits coming up.',
+  all: 'No visits in the last six months or the next six.',
+};
+
 export function AppointmentsPage() {
   const user = useAuthStore((s) => s.user)!;
   const location = useLocation();
@@ -31,6 +38,7 @@ export function AppointmentsPage() {
   const views: View[] = isDoctor ? ['today', 'upcoming', 'all'] : ['upcoming', 'all'];
   const [view, setView] = useState<View>(views[0]);
   const [page, setPage] = useState(1);
+  const title = isDoctor ? 'My patients' : 'My appointments';
 
   const { data, isPending, isError, error, isPlaceholderData } = useQuery({
     // The user id is part of the key, so one person can never be shown another's cached list.
@@ -39,76 +47,82 @@ export function AppointmentsPage() {
     placeholderData: keepPreviousData,
   });
 
-  const totalPages = data ? Math.max(1, Math.ceil(data.total / data.limit)) : 1;
   // Say "booked" only while that appointment really is booked: cancelling or moving it hides this.
   const justBooked = data?.appointments.some((a) => a.id === bookedId && a.status === 'booked');
 
   return (
-    <div>
-      <h1 className="text-2xl font-bold">{isDoctor ? 'My patients' : 'My appointments'}</h1>
+    <div className="mx-auto max-w-4xl">
+      <title>{`${title} · MedBook`}</title>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className={pageTitle}>{title}</h1>
+        <div
+          className="flex rounded-lg bg-dado p-1 max-sm:w-full"
+          role="group"
+          aria-label="Which visits to show"
+        >
+          {views.map((v) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={v === view}
+              onClick={() => {
+                setView(v);
+                setPage(1);
+              }}
+              className="min-h-10 flex-1 rounded-md px-5 font-semibold text-ink hover:text-enamel aria-pressed:bg-white aria-pressed:text-enamel"
+            >
+              {labels[v]}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {justBooked && (
-        <p role="status" className="mt-3 rounded-lg bg-teal-50 px-3 py-2 text-sm text-teal-800">
-          Appointment booked.
+        <p
+          role="status"
+          className="mt-6 rounded-md bg-enamel-tint px-4 py-3 font-semibold text-enamel-deep"
+        >
+          Your visit is booked.
         </p>
       )}
 
-      <div className="mt-4 flex gap-2">
-        {views.map((v) => (
-          <button
-            key={v}
-            type="button"
-            aria-pressed={v === view}
-            onClick={() => {
-              setView(v);
-              setPage(1);
-            }}
-            className="rounded-full border border-slate-300 bg-white px-3 py-1 text-sm aria-pressed:border-teal-700 aria-pressed:bg-teal-700 aria-pressed:text-white"
-          >
-            {labels[v]}
-          </button>
-        ))}
-      </div>
-
-      <div className="mt-5" aria-live="polite">
-        {isPending && <p className="text-slate-500">Loading…</p>}
+      <div className="mt-6" aria-live="polite" aria-busy={isPending}>
+        {isPending && (
+          <div className="space-y-4">
+            <span className="sr-only">Loading visits</span>
+            <div className="skeleton h-32" />
+            <div className="skeleton h-32" />
+          </div>
+        )}
         {isError && (
           <p role="alert" className={errorBox}>
             {error.message}
           </p>
         )}
         {data && data.appointments.length === 0 && (
-          <p className="text-slate-500">Nothing here yet.</p>
+          <div className="py-10">
+            <p className="text-xl font-semibold">{emptyText[view]}</p>
+            {!isDoctor && (
+              <Link to="/" className={`${primaryButton} mt-5`}>
+                Find a doctor
+              </Link>
+            )}
+          </div>
         )}
         {data && data.appointments.length > 0 && (
           <>
-            <ul className="space-y-3">
+            <ul className={`space-y-4 transition-opacity ${isPlaceholderData ? 'opacity-50' : ''}`}>
               {data.appointments.map((a) => (
                 <AppointmentCard key={a.id} appointment={a} />
               ))}
             </ul>
-            {totalPages > 1 && (
-              <nav className="mt-5 flex items-center gap-3 text-sm" aria-label="Pagination">
-                <button
-                  type="button"
-                  className={secondaryButton}
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => p - 1)}
-                >
-                  Previous
-                </button>
-                <span>
-                  Page {data.page} of {totalPages}
-                </span>
-                <button
-                  type="button"
-                  className={secondaryButton}
-                  disabled={page >= totalPages || isPlaceholderData}
-                  onClick={() => setPage((p) => p + 1)}
-                >
-                  Next
-                </button>
-              </nav>
-            )}
+            <Pager
+              page={data.page}
+              total={data.total}
+              limit={data.limit}
+              busy={isPlaceholderData}
+              onChange={setPage}
+            />
           </>
         )}
       </div>
