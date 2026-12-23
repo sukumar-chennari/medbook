@@ -354,3 +354,14 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **Register logs you in:** the API's register returns only the user, so the web app calls login right after.
 - **Form rules are repeated on purpose:** the browser checks with Zod for fast feedback, and the API checks again. Later a shared package can hold one copy.
 - **Not done yet:** web tests (React Testing Library), booking screens, doctor and admin dashboards, a production build served by Nginx (Phase 5).
+
+## 057. Booking screens (Phase 3, second slice)
+
+- **Chose:** a doctor page (`/doctors/:id`) that shows one week of free times at a time, up to 4 weeks (as far as slots exist), and an appointments page (`/appointments`) with cancel and reschedule. One `SlotPicker` component serves both booking and rescheduling.
+- **No date-picker library:** a list of days with time buttons is enough, is easy to use on a phone, and is easy to explain.
+- **Always Indian time:** the screens format with `Asia/Kolkata`, so a visitor abroad sees the clinic's times, matching the API (decision 031 onwards).
+- **After any change, ask the server again:** booking, cancelling and rescheduling invalidate the cached slot and appointment lists. We do not guess the new state in the browser (no "optimistic update"), because another patient can take a time at any moment. If that happens the API says `SLOT_TAKEN`, the screen shows it and reloads the free times.
+- **Double clicks:** the button is disabled while the request is in flight. This is only comfort; the database rules are what stop double booking.
+- **Cache key includes the user id** for the appointment list, so a second person on the same browser can never be shown the first person's cached list.
+- **Buttons follow the data:** patients see Reschedule and Cancel, doctors see Cancel only, and neither is shown after the start time. The API enforces the same rules.
+- **Not done yet:** doctors editing their weekly hours, admin screens, web tests.
