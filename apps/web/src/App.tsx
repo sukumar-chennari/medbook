@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Link, Route, Routes } from 'react-router';
 import { Layout } from './components/Layout';
 import { AppointmentsPage } from './features/appointments/AppointmentsPage';
+import { AvailabilityPage } from './features/availability/AvailabilityPage';
 import { LoginPage } from './features/auth/LoginPage';
 import { RegisterPage } from './features/auth/RegisterPage';
 import { RequireAuth } from './features/auth/RequireAuth';
@@ -40,6 +41,7 @@ export function App() {
           <Route index element={<DoctorSearchPage />} />
           <Route path="doctors/:id" element={<DoctorPage />} />
           <Route path="appointments" element={<AppointmentsPage />} />
+          <Route path="availability" element={<AvailabilityPage />} />
         </Route>
       </Route>
       <Route path="*" element={<NotFound />} />
