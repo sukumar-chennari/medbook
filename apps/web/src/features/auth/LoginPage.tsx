@@ -5,6 +5,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router';
 import { z } from 'zod';
 import { AuthCard } from '../../components/AuthCard';
 import { Field } from '../../components/Field';
+import { errorBox, primaryButton, textLink } from '../../components/styles';
 import { ApiError } from '../../lib/api';
 import { useAuthStore } from '../../stores/auth';
 import { login } from './api';
@@ -44,7 +45,7 @@ export function LoginPage() {
 
   return (
     <AuthCard title="Log in">
-      <form onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-4">
+      <form onSubmit={(e) => void onSubmit(e)} noValidate className="space-y-5">
         <Field
           label="Email"
           type="email"
@@ -60,21 +61,21 @@ export function LoginPage() {
           {...register('password')}
         />
         {serverError && (
-          <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+          <p role="alert" className={errorBox}>
             {serverError}
           </p>
         )}
         <button
           type="submit"
           disabled={isSubmitting}
-          className="w-full rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-60"
+          className={`${primaryButton} min-h-12 w-full text-lg`}
         >
           {isSubmitting ? 'Logging in…' : 'Log in'}
         </button>
       </form>
-      <p className="mt-4 text-center text-sm text-slate-600">
+      <p className="mt-7 text-ink-soft">
         New here?{' '}
-        <Link to="/register" className="font-medium text-teal-700 hover:underline">
+        <Link to="/register" className={textLink}>
           Create an account
         </Link>
       </p>

@@ -374,3 +374,14 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **Same rules checked twice:** end after start, and no overlap on the same day. In the browser for quick feedback (plain functions in `week.ts`, easy to test), in the API for safety.
 - **At most 3 blocks a day** in the screen. The API limits the whole week to 21.
 - **Known limit:** the last possible end time is 23:30, because the API's clock format has no 24:00.
+
+## 059. The look of the web app: a clinic nameplate
+
+- **The idea:** the enamel nameplate outside an Indian clinic, on a two-tone painted wall. Doctors are shown as nameplates, the date of a visit is a small plate, and the login page is a plate on the wall. It says "clinic" without stock photos or the usual pale teal.
+- **Colours:** enamel blue for plates and actions, pale wall green behind everything, red only for errors and cancelling, marigold only to mark today and for focus on a plate. They are defined once, in `index.css`. Tailwind's built-in colours are switched off there, so a stray colour cannot creep in.
+- **Font:** Anek Latin by Ek Type, an Indian type foundry (open licence, OFL). One file covers every weight and width, so names use the wide cut and text the normal one. It is served by our own app (`@fontsource-variable/anek-latin`), so no visitor's IP address goes to a font service.
+- **Time is what people come for, so it is what they see:** a week strip with the number of free times per day, then times grouped into morning, afternoon and evening. Doctors see their week as timelines.
+- **Phones first in the details:** a bottom tab bar within thumb reach, controls at least 40px tall (most are 44px or more), and no sideways scrolling.
+- **Accessible by default:** visible keyboard focus, real labels, pressed states announced, animation off for people who ask for less motion.
+- **Rejected:** a component library (looks like every other app and hides the CSS I want to be able to explain) and an icon package (five small icons are drawn in one file).
+- **Not done:** dark mode. The colours are named by role, so it can be added in one place.

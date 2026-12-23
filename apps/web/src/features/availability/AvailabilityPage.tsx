@@ -1,9 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { errorBox, primaryButton, secondaryButton } from '../../components/styles';
+import {
+  errorBox,
+  pageTitle,
+  primaryButton,
+  quietButton,
+  secondaryButton,
+} from '../../components/styles';
 import { useAuthStore } from '../../stores/auth';
 import { getAvailability, saveAvailability, type AvailabilityWindow } from './api';
 import {
+  clockLabel,
   DAYS,
   fingerprint,
   MAX_BLOCKS_PER_DAY,
@@ -11,13 +18,14 @@ import {
   TIMES,
   toClock,
   toMinutes,
+  workingMinutes,
 } from './week';
 
 export function AvailabilityPage() {
   const user = useAuthStore((s) => s.user)!;
 
   if (user.role !== 'doctor') {
-    return <p className="text-slate-500">Only doctors have working hours.</p>;
+    return <p className="text-lg text-ink-soft">Only doctors have working hours.</p>;
   }
   return <DoctorHours doctorId={user.id} />;
 }
@@ -30,14 +38,15 @@ function DoctorHours({ doctorId }: { doctorId: string }) {
 
   return (
     <div>
-      <h1 className="text-2xl font-bold">My hours</h1>
-      <p className="mt-1 text-sm text-slate-600">
-        Your usual week, in Indian time. Patients book 30 minute visits inside these blocks. Saving
-        rebuilds your free times for the next 4 weeks; existing bookings are not changed.
+      <title>My hours · MedBook</title>
+      <h1 className={pageTitle}>My hours</h1>
+      <p className="mt-2 max-w-2xl text-lg text-ink-soft">
+        Your usual week, in Indian time. Saving opens these times to patients for the next 4 weeks.
+        Visits already booked stay as they are.
       </p>
-      {isPending && <p className="mt-5 text-slate-500">Loading…</p>}
+      {isPending && <div className="skeleton mt-8 h-96" role="status" aria-label="Loading" />}
       {isError && (
-        <p role="alert" className={`${errorBox} mt-5`}>
+        <p role="alert" className={`${errorBox} mt-8`}>
           {error.message}
         </p>
       )}
@@ -87,9 +96,14 @@ function WeekEditor({ doctorId, saved }: { doctorId: string; saved: Availability
     ]);
   }
 
+  // The part of the day the timelines show: 8 am to 8 pm, or wider if someone works outside that.
+  const dayStart = Math.min(8 * 60, ...blocks.map((b) => toMinutes(b.startTime)));
+  const dayEnd = Math.max(20 * 60, ...blocks.map((b) => toMinutes(b.endTime)));
+  const hours = workingMinutes(blocks) / 60;
+
   return (
     <form
-      className="mt-5"
+      className="mt-8"
       onSubmit={(e) => {
         e.preventDefault();
         save.mutate(
@@ -97,107 +111,197 @@ function WeekEditor({ doctorId, saved }: { doctorId: string; saved: Availability
         );
       }}
     >
-      <ul className="divide-y divide-slate-200 rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+      <ul className="divide-y divide-line rounded-xl border border-line bg-white">
         {DAYS.map((day) => {
           const ofDay = blocks.filter((b) => b.dayOfWeek === day.number);
           const full =
             ofDay.length >= MAX_BLOCKS_PER_DAY || ofDay.some((b) => b.endTime === '23:30');
           return (
-            <li key={day.number} className="flex flex-col gap-2 p-4 sm:flex-row sm:items-start">
-              <h2 className="w-28 shrink-0 pt-1.5 text-sm font-semibold">{day.name}</h2>
-              <div className="flex-1 space-y-2">
-                {ofDay.length === 0 && <p className="pt-1.5 text-sm text-slate-500">Not working</p>}
-                {ofDay.map((block) => {
+            <li
+              key={day.number}
+              className="grid grid-cols-1 gap-x-8 gap-y-3 p-4 sm:p-5 lg:grid-cols-[8rem_1fr_27rem] lg:items-start"
+            >
+              <h2 className="lettering text-xl lg:pt-2.5">{day.name}</h2>
+              <Timeline blocks={ofDay} from={dayStart} to={dayEnd} />
+              <div className="space-y-2 lg:order-last">
+                {ofDay.map((block, index) => {
                   const problem = problemWith(block, blocks);
                   return (
                     <div key={block.key}>
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
                         <TimeSelect
                           label={`${day.name} start`}
                           value={block.startTime}
+                          invalid={problem !== null}
                           onChange={(startTime) => update(block.key, { startTime })}
                         />
-                        <span className="text-sm text-slate-500">to</span>
+                        <span className="text-ink-soft">to</span>
                         <TimeSelect
                           label={`${day.name} end`}
                           value={block.endTime}
+                          invalid={problem !== null}
                           onChange={(endTime) => update(block.key, { endTime })}
                         />
                         <button
                           type="button"
-                          className={secondaryButton}
-                          aria-label={`Remove ${day.name} ${block.startTime} to ${block.endTime}`}
+                          className={`${quietButton} px-3 max-sm:px-1`}
+                          aria-label={`Remove ${day.name} ${clockLabel(block.startTime)} to ${clockLabel(block.endTime)}`}
                           onClick={() => setBlocks((all) => all.filter((b) => b.key !== block.key))}
                         >
                           Remove
                         </button>
+                        <button
+                          type="button"
+                          className={`${quietButton} px-3 max-sm:px-1 ${index === ofDay.length - 1 && !full ? 'max-sm:-ml-1' : 'invisible max-sm:hidden'}`}
+                          aria-label={`Add another block on ${day.name}`}
+                          onClick={() => addBlock(day.number)}
+                        >
+                          Add
+                        </button>
                       </div>
                       {problem && (
-                        <p role="alert" className="mt-1 text-sm text-red-600">
+                        <p role="alert" className="mt-1 text-alert">
                           {problem}
                         </p>
                       )}
                     </div>
                   );
                 })}
+                {ofDay.length === 0 && (
+                  <button
+                    type="button"
+                    className={secondaryButton}
+                    aria-label={`Add hours on ${day.name}`}
+                    onClick={() => addBlock(day.number)}
+                  >
+                    Add hours
+                  </button>
+                )}
               </div>
-              <button
-                type="button"
-                className={secondaryButton}
-                disabled={full}
-                aria-label={`Add hours on ${day.name}`}
-                onClick={() => addBlock(day.number)}
-              >
-                Add hours
-              </button>
             </li>
           );
         })}
       </ul>
 
-      <div className="mt-4 flex flex-wrap items-center gap-3" aria-live="polite">
-        <button
-          type="submit"
-          className={primaryButton}
-          disabled={!changed || invalid || save.isPending}
+      {/* Stays in view while editing a long week. On a phone it sits above the tab bar. */}
+      <div className="sticky bottom-16 bg-wall pt-4 pb-4 md:bottom-0">
+        <div
+          className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-line bg-white p-4"
+          aria-live="polite"
         >
-          {save.isPending ? 'Saving…' : 'Save my week'}
-        </button>
-        {changed && <span className="text-sm text-slate-600">You have unsaved changes.</span>}
-        {!changed && save.data && (
-          <span role="status" className="text-sm text-teal-800">
-            Saved. {save.data.slotsCreated} free times are open for the next 4 weeks.
-          </span>
-        )}
-        {save.isError && (
-          <span role="alert" className={errorBox}>
-            {save.error.message}
-          </span>
-        )}
+          <p className="mr-auto">
+            <span className="font-semibold">
+              {hours} {hours === 1 ? 'hour' : 'hours'} a week
+            </span>
+            <span className="text-ink-soft">, up to {hours * 2} visits</span>
+            {!changed && save.data && (
+              <span role="status" className="block text-enamel">
+                Saved. {save.data.slotsCreated} times are open for the next 4 weeks.
+              </span>
+            )}
+            {changed && <span className="block text-ink-soft">Not saved yet</span>}
+          </p>
+          {save.isError && (
+            <p role="alert" className={errorBox}>
+              {save.error.message}
+            </p>
+          )}
+          {changed && (
+            <button
+              type="button"
+              className={quietButton}
+              disabled={save.isPending}
+              onClick={() => setBlocks(saved.map(withKey))}
+            >
+              Undo changes
+            </button>
+          )}
+          <button
+            type="submit"
+            className={primaryButton}
+            disabled={!changed || invalid || save.isPending}
+          >
+            {save.isPending ? 'Saving…' : 'Save my week'}
+          </button>
+        </div>
       </div>
     </form>
+  );
+}
+
+// One day drawn as a strip, so the shape of the week is visible without reading any numbers.
+// The dropdowns beside it say the same thing in words, so screen readers skip this.
+function Timeline({ blocks, from, to }: { blocks: Block[]; from: number; to: number }) {
+  const percent = (minutes: number) => ((minutes - from) / (to - from)) * 100;
+  const marks: number[] = [];
+  for (let m = Math.ceil(from / 180) * 180; m <= to; m += 180) marks.push(m);
+
+  return (
+    <div aria-hidden="true" className="lg:pt-1">
+      <div className="relative h-9 overflow-hidden rounded-md bg-wall">
+        {marks.map((m) => (
+          <span
+            key={m}
+            className="absolute inset-y-0 w-px bg-dado"
+            style={{ left: `${percent(m)}%` }}
+          />
+        ))}
+        {blocks.map((b) => {
+          const start = toMinutes(b.startTime);
+          const length = toMinutes(b.endTime) - start;
+          if (length <= 0) return null; // backwards block: the error text explains it
+          const problem = problemWith(b, blocks) !== null;
+          return (
+            <span
+              key={b.key}
+              className={`absolute inset-y-0 rounded-md transition-[left,width] duration-200 motion-reduce:transition-none ${problem ? 'bg-alert/70' : 'bg-enamel'}`}
+              style={{ left: `${percent(start)}%`, width: `${(length / (to - from)) * 100}%` }}
+            />
+          );
+        })}
+      </div>
+      <div className="relative mt-1 h-5 text-sm text-ink-soft">
+        {marks.map((m) => {
+          const at = percent(m);
+          // Keep the first and last labels inside the strip instead of hanging over the edge.
+          const shift = at < 3 ? '0%' : at > 97 ? '-100%' : '-50%';
+          return (
+            <span
+              key={m}
+              className="absolute whitespace-nowrap"
+              style={{ left: `${at}%`, transform: `translateX(${shift})` }}
+            >
+              {clockLabel(toClock(m)).replace(':00', '')}
+            </span>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
 function TimeSelect({
   label,
   value,
+  invalid,
   onChange,
 }: {
   label: string;
   value: string;
+  invalid: boolean;
   onChange: (value: string) => void;
 }) {
   return (
     <select
       aria-label={label}
+      aria-invalid={invalid || undefined}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm"
+      className="min-h-11 min-w-0 flex-1 basis-24 rounded-md border border-line bg-white px-2.5 max-sm:px-1.5 text-base font-medium hover:border-enamel/50 aria-invalid:border-alert"
     >
       {TIMES.map((time) => (
         <option key={time} value={time}>
-          {time}
+          {clockLabel(time)}
         </option>
       ))}
     </select>
