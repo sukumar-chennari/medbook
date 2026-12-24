@@ -26,6 +26,7 @@ export interface DoctorPage {
 export interface Invite {
   token: string;
   expiresAt: string;
+  emailed: boolean; // false = the email did not go out, so the admin has to send the link
 }
 
 export interface DoctorDetails {

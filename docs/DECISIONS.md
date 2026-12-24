@@ -4,7 +4,7 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 
 ## 001. npm workspaces for the monorepo
 
-- **Chose:** npm workspaces (`apps/api`, `apps/worker`, `apps/web`), one root `package-lock.json`.
+- **Chose:** npm workspaces (`apps/api`, `apps/worker`, `apps/web`), one root `package-lock.json`. (`apps/worker` moved into `apps/api` in Phase 4, see decision 069.)
 - **Why:** nothing extra to install or learn; the same `npm` commands work everywhere.
 - **Rejected:** pnpm workspaces (faster, stricter, but one more tool); Turborepo (build caching we do not need yet).
 
@@ -418,7 +418,7 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **The token goes after a `#`:** browsers never send that part to a server, so it cannot end up in access logs.
 - **A new link replaces the old one, and only exists for a doctor without a password.** Otherwise "send a new invite" would be a way to take over an account.
 - **A trap we avoided:** login compares unknown emails with a throwaway hash, so that they take as long as real ones. An invited account has no hash either, so that throwaway password would have opened it. Login now refuses any account without a password, and a test tries exactly that.
-- **For now the admin copies the link by hand.** Sending it by email comes with the email jobs in Phase 4.
+- **At first the admin copied the link by hand.** Since Phase 4 it also goes out by email (decision 071).
 
 ## 063. Switching a doctor off is one field, and booked visits stay
 
@@ -470,3 +470,40 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **What they cannot see:** the look of a page (jsdom draws nothing), and whether the real API still answers like the pretend one. The first we check by eye, the second is covered by the API's own tests. A few tests in a real browser against the real API would close that gap; not done yet.
 - **Checked that the tests can fail:** we broke the app on purpose in 17 ways (no admin guard, double booking on a double click, Sunday ticked, ...) and every one was caught.
 - **They found a real mistake on day one.** When the access token ran out for several requests at once, a request whose 401 came late asked for a second new token, although the first was already there. It only showed on GitHub's slower computer. `api()` now first looks whether the token was replaced in the meantime, and a test holds one answer back to check exactly that.
+
+## 069. The worker lives inside the API folder
+
+- **Chose:** one folder and one Docker image, two programs: `src/index.ts` answers requests, `src/worker.ts` does the jobs. Docker starts the same image twice, with a different command.
+- **Why:** the worker needs the same models, the same time rules and the same mail code. In a folder of its own it would need copies, and copies drift apart.
+- **Still two programs.** A slow mail server cannot slow a booking down, and one can restart without the other.
+- **The worker does not get the secret that signs tokens.** It has its own, shorter list of settings, because it never logs anybody in.
+- **Rejected:** a third shared package for models and helpers (more setup than this project needs today), and running the jobs inside the API (then two copies of the API would also mean two workers, wanted or not).
+
+## 070. Emails: Nodemailer, and Mailpit on a laptop
+
+- **Chose:** Nodemailer sends over SMTP, the language every mail server speaks. In development the server is Mailpit: it accepts every email, delivers none, and shows them at http://localhost:8025.
+- **Why:** a test can never write to a real person, nobody needs an account to run the project, and going live only means another `SMTP_URL`.
+- **Rejected:** the library of one mail company (tied to them, and an account and a key are needed from day one).
+- **Emails are built from tables with a style on every element.** Many mail programs ignore modern CSS. One shared layout, light and dark, plus a plain text version.
+- **Names are escaped.** Somebody who registers as `<b>Ravi` gets their name shown, not run as HTML.
+- **Mail errors lose their text.** Mail servers like to repeat the address in the error, and errors end up in logs and in Redis. Only the code is kept.
+
+## 071. The invite email goes out directly, not through the queue
+
+- **Chose:** the API sends it while the admin waits, for a few seconds at most, and the answer says `emailed: true` or `false`. The screen still shows the link either way.
+- **Why:** the admin can act at once if it failed. And the link is a secret: in the queue it would lie in Redis in readable form, although the database only keeps a hash.
+- **Cost:** no automatic second try. The admin has the link, or makes a new one.
+- **`emailed: true` means the mail server accepted it,** not that somebody has read it.
+
+## 072. Reminders before a visit
+
+- **Chose:** two jobs per visit in BullMQ, one day and one hour before. A job is a note in Redis with a time on it; the worker picks it up when that time comes. A timer inside the API would be gone after every restart.
+- **A job holds only the id of the visit.** Name, address and time are looked up when the email goes out. So nothing private lies in Redis, and nothing can be out of date.
+- **Cancelling does not remove the jobs.** They wake up, see that the visit is not booked any more, and stay silent. One check covers every way a visit can end. Moving a visit makes a new visit, which gets its own two jobs.
+- **If sending fails, it is tried again** after 1, 2, 4 and 8 minutes. After that the job is kept for a week, so we can see what went wrong.
+- **Too late is worse than nothing.** If the worker was off, a reminder is skipped once the visit has started, and the "one day" one is skipped when the "one hour" one is due as well.
+- **Planning twice sends once,** because each job has a fixed id (`<visit>-day`). **Better twice than never:** if the worker crashes right after sending, the job runs again. An email cannot be taken back, so "exactly once" is not possible.
+- **A booking never fails because of a reminder.** If Redis is down, the visit is booked, the log says which reminders are missing, and the patient waits 2 seconds at most.
+- **A trap we avoided:** BullMQ has a "fail fast" option, but if Redis is down when the API starts, that queue stays broken after Redis is back. We look at the connection ourselves instead, and tried it: Redis off, back on, frozen and restarted.
+- **The email says who and when, never why.** No reason and no speciality, and the subject does not name the doctor, because it shows on a locked phone.
+- **Known gap:** reminders that could not be planned while Redis was down stay missing. The nightly job (step 4d) will add them.

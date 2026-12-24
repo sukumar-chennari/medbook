@@ -22,11 +22,17 @@ export function InviteCard({ name, invite }: { name: string; invite: Invite }) {
 
   return (
     <section className="on-ink mt-7 rounded-2xl p-5 motion-safe:animate-rise sm:p-6">
-      <h2 className="text-lg font-semibold tracking-tight">Send this link to {doctorName(name)}</h2>
+      <h2 className="text-lg font-semibold tracking-tight">
+        {invite.emailed
+          ? `The invite is on its way to ${doctorName(name)}`
+          : `The email did not go out. Send this link to ${doctorName(name)} yourself`}
+      </h2>
       <p className="mt-1 max-w-xl opacity-75">
-        They choose their own password with it. It works once, until{' '}
-        {formatLongDay(invite.expiresAt)}, {formatTime(invite.expiresAt)}. Copy it now: it is not
-        shown again.
+        They choose their own password with it. The link works once, until{' '}
+        {formatLongDay(invite.expiresAt)}, {formatTime(invite.expiresAt)}.{' '}
+        {invite.emailed
+          ? 'Copy it now in case the email does not arrive: it is not shown again.'
+          : 'Copy it now: it is not shown again.'}
       </p>
       <div className="mt-5 flex flex-wrap gap-2.5">
         <input

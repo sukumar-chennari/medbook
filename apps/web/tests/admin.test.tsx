@@ -33,19 +33,28 @@ describe('adding a doctor', () => {
     await person.type(screen.getByLabelText('Email'), 'tara@example.com');
     await person.type(screen.getByLabelText('Speciality'), 'Cardiology');
     await person.type(screen.getByLabelText(/^Fee/), '650');
-    await person.click(screen.getByRole('button', { name: 'Add and get the link' }));
+    await person.click(screen.getByRole('button', { name: 'Add and send the invite' }));
   }
 
-  it('shows the link to send, with the secret part after the #', async () => {
+  // The answer after adding: the doctor, and whether the email went out.
+  function addingWorks(emailed: boolean) {
     const list = doctors();
-    const calls = answer('POST /admin/doctors', () => {
+    return answer('POST /admin/doctors', () => {
       list.push(invited);
-      return { doctor: invited, invite: { token: 'secret', expiresAt: invited.inviteExpiresAt } };
+      const invite = { token: 'secret', expiresAt: invited.inviteExpiresAt, emailed };
+      return { doctor: invited, invite };
     });
+  }
+
+  it('says the invite is on its way, and still shows the link with the secret after the #', async () => {
+    const calls = addingWorks(true);
     const person = openApp('/admin/doctors/new', { as: admin });
 
     await fillIn(person);
 
+    expect(
+      await screen.findByRole('heading', { name: 'The invite is on its way to Dr. Tara Joshi' }),
+    ).toBeInTheDocument();
     const link = await screen.findByLabelText<HTMLInputElement>('Invite link');
     expect(link.value).toMatch(/\/invite#secret$/);
     expect(calls[0].body).toEqual({
@@ -55,6 +64,18 @@ describe('adding a doctor', () => {
       consultationFee: 650, // a number, not the text from the box
       bio: '',
     });
+  });
+
+  it('asks the admin to send the link when the email did not go out', async () => {
+    addingWorks(false);
+    const person = openApp('/admin/doctors/new', { as: admin });
+
+    await fillIn(person);
+
+    expect(
+      await screen.findByRole('heading', { name: /The email did not go out/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText<HTMLInputElement>('Invite link').value).toMatch(/#secret$/);
   });
 
   it('puts "already exists" next to the email', async () => {

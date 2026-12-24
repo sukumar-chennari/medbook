@@ -128,7 +128,7 @@ export function DoctorForm({ doctor, onSave }: DoctorFormProps) {
 
       {!doctor && (
         <button type="submit" disabled={isSubmitting} className={`${primaryButton} mt-6 min-h-11`}>
-          {isSubmitting ? 'Adding…' : 'Add and get the link'}
+          {isSubmitting ? 'Adding…' : 'Add and send the invite'}
         </button>
       )}
       {doctor && isDirty && (
