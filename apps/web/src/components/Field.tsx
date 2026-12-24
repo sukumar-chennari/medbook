@@ -11,18 +11,18 @@ export function Field({ label, error, id, ...inputProps }: FieldProps) {
   const inputId = id ?? inputProps.name;
   return (
     <div>
-      <label htmlFor={inputId} className="mb-1.5 block font-semibold">
+      <label htmlFor={inputId} className="mb-1.5 block font-medium">
         {label}
       </label>
       <input
         id={inputId}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${inputId}-error` : undefined}
-        className={`${input} min-h-12`}
+        className={`${input} min-h-11`}
         {...inputProps}
       />
       {error && (
-        <p id={`${inputId}-error`} role="alert" className="mt-1.5 text-alert">
+        <p id={`${inputId}-error`} role="alert" className="mt-1.5 text-sm text-alert">
           {error}
         </p>
       )}

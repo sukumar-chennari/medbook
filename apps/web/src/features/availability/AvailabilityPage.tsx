@@ -2,8 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
   errorBox,
+  inkPrimaryButton,
+  inkSecondaryButton,
+  page,
   pageTitle,
-  primaryButton,
   quietButton,
   secondaryButton,
 } from '../../components/styles';
@@ -25,7 +27,7 @@ export function AvailabilityPage() {
   const user = useAuthStore((s) => s.user)!;
 
   if (user.role !== 'doctor') {
-    return <p className="text-lg text-ink-soft">Only doctors have working hours.</p>;
+    return <p className={`${page} text-ink-soft`}>Only doctors have working hours.</p>;
   }
   return <DoctorHours doctorId={user.id} />;
 }
@@ -37,10 +39,10 @@ function DoctorHours({ doctorId }: { doctorId: string }) {
   });
 
   return (
-    <div>
+    <div className={page}>
       <title>My hours · MedBook</title>
       <h1 className={pageTitle}>My hours</h1>
-      <p className="mt-2 max-w-2xl text-lg text-ink-soft">
+      <p className="mt-2 max-w-2xl text-ink-soft">
         Your usual week, in Indian time. Saving opens these times to patients for the next 4 weeks.
         Visits already booked stay as they are.
       </p>
@@ -71,6 +73,8 @@ function WeekEditor({ doctorId, saved }: { doctorId: string; saved: Availability
     onSuccess: ({ windows }) => {
       queryClient.setQueryData(['availability', doctorId], { windows });
       void queryClient.invalidateQueries({ queryKey: ['slots', doctorId] });
+      void queryClient.invalidateQueries({ queryKey: ['doctor', doctorId] });
+      void queryClient.invalidateQueries({ queryKey: ['doctors'] });
     },
   });
 
@@ -111,7 +115,7 @@ function WeekEditor({ doctorId, saved }: { doctorId: string; saved: Availability
         );
       }}
     >
-      <ul className="divide-y divide-line rounded-xl border border-line bg-white">
+      <ul className="divide-y divide-line rounded-2xl border border-line">
         {DAYS.map((day) => {
           const ofDay = blocks.filter((b) => b.dayOfWeek === day.number);
           const full =
@@ -121,7 +125,7 @@ function WeekEditor({ doctorId, saved }: { doctorId: string; saved: Availability
               key={day.number}
               className="grid grid-cols-1 gap-x-8 gap-y-3 p-4 sm:p-5 lg:grid-cols-[8rem_1fr_27rem] lg:items-start"
             >
-              <h2 className="lettering text-xl lg:pt-2.5">{day.name}</h2>
+              <h2 className="font-medium lg:pt-2">{day.name}</h2>
               <Timeline blocks={ofDay} from={dayStart} to={dayEnd} />
               <div className="space-y-2 lg:order-last">
                 {ofDay.map((block, index) => {
@@ -160,7 +164,7 @@ function WeekEditor({ doctorId, saved }: { doctorId: string; saved: Availability
                         </button>
                       </div>
                       {problem && (
-                        <p role="alert" className="mt-1 text-alert">
+                        <p role="alert" className="mt-1 text-sm text-alert">
                           {problem}
                         </p>
                       )}
@@ -183,47 +187,45 @@ function WeekEditor({ doctorId, saved }: { doctorId: string; saved: Availability
         })}
       </ul>
 
-      {/* Stays in view while editing a long week. On a phone it sits above the tab bar. */}
-      <div className="sticky bottom-16 bg-wall pt-4 pb-4 md:bottom-0">
-        <div
-          className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-line bg-white p-4"
-          aria-live="polite"
-        >
-          <p className="mr-auto">
-            <span className="font-semibold">
-              {hours} {hours === 1 ? 'hour' : 'hours'} a week
+      {/* While something is unsaved, this turns to ink and stays in view. */}
+      {save.isError && (
+        <p role="alert" className={`${errorBox} mt-4`}>
+          {save.error.message}
+        </p>
+      )}
+      <div
+        className={`bottom-20 z-10 mt-5 flex flex-wrap items-center gap-x-3 gap-y-3 rounded-2xl p-4 sm:pl-6 md:bottom-4 ${
+          changed
+            ? 'on-ink sticky shadow-xl'
+            : `border border-line bg-page ${save.isSuccess ? 'sticky' : ''}`
+        }`}
+      >
+        <p className="mr-auto leading-snug" aria-live="polite">
+          <span className="block font-semibold">
+            {hours} {hours === 1 ? 'hour' : 'hours'} a week, up to {hours * 2} visits
+          </span>
+          {changed && <span className="text-sm opacity-75">Not saved yet</span>}
+          {!changed && save.data && (
+            <span className="text-sm text-free">
+              Saved. {save.data.slotsCreated} times are open for the next 4 weeks.
             </span>
-            <span className="text-ink-soft">, up to {hours * 2} visits</span>
-            {!changed && save.data && (
-              <span role="status" className="block text-enamel">
-                Saved. {save.data.slotsCreated} times are open for the next 4 weeks.
-              </span>
-            )}
-            {changed && <span className="block text-ink-soft">Not saved yet</span>}
-          </p>
-          {save.isError && (
-            <p role="alert" className={errorBox}>
-              {save.error.message}
-            </p>
           )}
-          {changed && (
+        </p>
+        {changed && (
+          <>
             <button
               type="button"
-              className={quietButton}
+              className={inkSecondaryButton}
               disabled={save.isPending}
               onClick={() => setBlocks(saved.map(withKey))}
             >
               Undo changes
             </button>
-          )}
-          <button
-            type="submit"
-            className={primaryButton}
-            disabled={!changed || invalid || save.isPending}
-          >
-            {save.isPending ? 'Saving…' : 'Save my week'}
-          </button>
-        </div>
+            <button type="submit" className={inkPrimaryButton} disabled={invalid || save.isPending}>
+              {save.isPending ? 'Saving…' : 'Save my week'}
+            </button>
+          </>
+        )}
       </div>
     </form>
   );
@@ -238,11 +240,11 @@ function Timeline({ blocks, from, to }: { blocks: Block[]; from: number; to: num
 
   return (
     <div aria-hidden="true" className="lg:pt-1">
-      <div className="relative h-9 overflow-hidden rounded-md bg-wall">
+      <div className="relative h-9 overflow-hidden rounded-lg bg-mist">
         {marks.map((m) => (
           <span
             key={m}
-            className="absolute inset-y-0 w-px bg-dado"
+            className="absolute inset-y-0 w-px bg-line"
             style={{ left: `${percent(m)}%` }}
           />
         ))}
@@ -254,13 +256,13 @@ function Timeline({ blocks, from, to }: { blocks: Block[]; from: number; to: num
           return (
             <span
               key={b.key}
-              className={`absolute inset-y-0 rounded-md transition-[left,width] duration-200 motion-reduce:transition-none ${problem ? 'bg-alert/70' : 'bg-enamel'}`}
+              className={`absolute inset-y-0 rounded-lg transition-[left,width] duration-200 motion-reduce:transition-none ${problem ? 'bg-alert' : 'bg-free-solid'}`}
               style={{ left: `${percent(start)}%`, width: `${(length / (to - from)) * 100}%` }}
             />
           );
         })}
       </div>
-      <div className="relative mt-1 h-5 text-sm text-ink-soft">
+      <div className="relative mt-1 h-5 text-xs text-ink-soft">
         {marks.map((m) => {
           const at = percent(m);
           // Keep the first and last labels inside the strip instead of hanging over the edge.
@@ -297,7 +299,7 @@ function TimeSelect({
       aria-invalid={invalid || undefined}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="min-h-11 min-w-0 flex-1 basis-24 rounded-md border border-line bg-white px-2.5 max-sm:px-1.5 text-base font-medium hover:border-enamel/50 aria-invalid:border-alert"
+      className="min-h-11 min-w-0 flex-1 basis-24 rounded-lg border border-edge bg-page px-2.5 max-sm:px-1.5 text-base hover:border-ink-soft aria-invalid:border-alert"
     >
       {TIMES.map((time) => (
         <option key={time} value={time}>

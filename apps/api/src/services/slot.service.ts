@@ -1,3 +1,4 @@
+import type { Types } from 'mongoose';
 import { AppError } from '../lib/errors';
 import {
   addClinicDays,
@@ -150,6 +151,20 @@ export async function setAvailability(
   const slotsCreated = await generateSlotsForDoctor(userId, { now });
 
   return { windows: profile.weeklyAvailability, slotsCreated };
+}
+
+// The first free time of each doctor, for a whole page of doctors in ONE query. (Asking once per
+// doctor would be 20 queries for a page of 20: the "N+1 queries" problem.) The (doctorId, start)
+// index lets MongoDB jump straight to these doctors. Someone with nothing free is not in the map.
+export async function nextFreeStarts(
+  doctorIds: Types.ObjectId[],
+  now: Date = new Date(),
+): Promise<Map<string, Date>> {
+  const rows = await Slot.aggregate<{ _id: Types.ObjectId; start: Date }>([
+    { $match: { doctorId: { $in: doctorIds }, status: 'free', start: { $gt: now } } },
+    { $group: { _id: '$doctorId', start: { $min: '$start' } } },
+  ]);
+  return new Map(rows.map((row) => [row._id.toString(), row.start]));
 }
 
 // What a patient sees: the free future slots of one doctor between two clinic dates.

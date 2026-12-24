@@ -1,59 +1,64 @@
 @import 'tailwindcss';
-@import '@fontsource-variable/anek-latin/wdth.css';
+@import '@fontsource-variable/geist';
 
-/* THE LOOK, IN ONE PLACE (decision 059).
-   The idea: the enamel nameplate outside an Indian clinic, on a painted wall.
-   Deep blue plates, pale green walls, and marigold only for "today" and focus on a plate. */
+/* THE LOOK, IN ONE PLACE (decision 060).
+   A quiet workspace where two colours carry meaning: GREEN = a time that is free,
+   INK = your own choice (the time you picked, your next visit).
+
+   Every colour is light-dark(light theme, dark theme). The browser picks one of the two from
+   `color-scheme`, which is set at the bottom of this file. So the screens never mention a theme. */
 @theme {
   /* Drop Tailwind's built-in colours, so only the ones below can be used by accident. */
   --color-*: initial;
-  --color-white: #ffffff;
-  --color-wall: #e9f1ec;
-  --color-dado: #c5dbce; /* the darker lower half of a painted clinic wall */
-  --color-line: #c3d1c9;
-  --color-ink: #16203a;
-  --color-ink-soft: #4a5570;
-  --color-enamel: #1d3c9c;
-  --color-enamel-deep: #142c78;
-  --color-enamel-tint: #e4eaf9;
-  --color-marigold: #f4b223;
-  --color-alert: #ab2318;
-  --color-alert-tint: #fbe9e6;
+  --color-page: light-dark(#ffffff, #0e1114);
+  --color-mist: light-dark(#f4f5f6, #1a1e23); /* hover, selected rows, quiet areas */
+  --color-line: light-dark(#e6e8eb, #272c33); /* thin dividers */
+  --color-edge: light-dark(#c9ced5, #444c57); /* outline of things you can type in or press */
+  --color-ink: light-dark(#0d0f12, #eef1f4);
+  --color-ink-soft: light-dark(#5c6470, #9ca5b1);
+  --color-free: light-dark(#075c42, #86dfbd);
+  --color-free-solid: light-dark(#0a7d5a, #2f9f79);
+  --color-free-tint: light-dark(#ebf6f1, #12281f);
+  --color-free-hover: light-dark(#d3ebe1, #1b3f31);
+  --color-alert: light-dark(#b3261e, #ff9c92);
+  --color-alert-tint: light-dark(#fdeeec, #35191a);
 
-  --font-sans: 'Anek Latin Variable', system-ui, sans-serif;
+  --font-sans: 'Geist Variable', system-ui, sans-serif;
+  --animate-rise: rise 0.22s cubic-bezier(0.2, 0.8, 0.3, 1);
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(0.75rem);
+    }
+  }
 }
 
-/* A blue enamel plate with the thin white line that real ones have near the edge. */
-@utility plate {
-  color: var(--color-white);
-  background-color: var(--color-enamel);
-  box-shadow:
-    inset 0 0 0 5px var(--color-enamel),
-    inset 0 0 0 6px rgb(255 255 255 / 0.65);
+/* An ink panel: black in the light theme, near-white in the dark one. Everything inside gets the
+   opposite focus ring, because an ink-coloured one would vanish. */
+@utility on-ink {
+  --focus: var(--color-page);
+  color: var(--color-page);
+  background-color: var(--color-ink);
 }
 
-/* The same plate the other way round: white enamel, blue lettering. */
-@utility plate-light {
-  color: var(--color-enamel);
-  background-color: var(--color-white);
-  box-shadow:
-    inset 0 0 0 5px var(--color-white),
-    inset 0 0 0 6px rgb(29 60 156 / 0.3);
+/* A soft tint of whatever `--hue` the element sets (see Avatar.tsx). */
+@utility tint {
+  color: light-dark(oklch(0.42 0.1 var(--hue)), oklch(0.86 0.08 var(--hue)));
+  background-color: light-dark(oklch(0.93 0.045 var(--hue)), oklch(0.31 0.05 var(--hue)));
 }
 
-/* Large lettering: the font's own wide cut, not a stretched one. */
-@utility lettering {
-  font-stretch: 125%;
+/* Titles: the tighter letter spacing that large text needs. */
+@utility title {
   font-weight: 600;
-  line-height: 1.1;
-  letter-spacing: -0.015em;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
   text-wrap: balance;
 }
 
 @utility skeleton {
-  border-radius: 0.5rem;
-  background-color: var(--color-dado);
-  opacity: 0.6;
+  border-radius: 0.625rem;
+  background-color: var(--color-mist);
   @media (prefers-reduced-motion: no-preference) {
     animation: var(--animate-pulse);
   }
@@ -61,12 +66,17 @@
 
 @layer base {
   html {
+    color-scheme: light dark; /* no choice made: follow the device */
+    background-color: var(--color-page);
+  }
+  html[data-theme='light'] {
     color-scheme: light;
-    background-color: var(--color-wall);
+  }
+  html[data-theme='dark'] {
+    color-scheme: dark;
   }
   body {
     color: var(--color-ink);
-    font-size: 1.0625rem;
     line-height: 1.5;
   }
   button:not(:disabled),
@@ -75,7 +85,7 @@
   }
   /* Always show keyboard users where they are. */
   :focus-visible {
-    outline: 3px solid var(--color-enamel);
+    outline: 2px solid var(--focus, var(--color-ink));
     outline-offset: 2px;
   }
 }

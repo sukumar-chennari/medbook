@@ -377,6 +377,8 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 
 ## 059. The look of the web app: a clinic nameplate
 
+> Replaced by decision 060. Kept here because the log records what we tried, not only what stayed.
+
 - **The idea:** the enamel nameplate outside an Indian clinic, on a two-tone painted wall. Doctors are shown as nameplates, the date of a visit is a small plate, and the login page is a plate on the wall. It says "clinic" without stock photos or the usual pale teal.
 - **Colours:** enamel blue for plates and actions, pale wall green behind everything, red only for errors and cancelling, marigold only to mark today and for focus on a plate. They are defined once, in `index.css`. Tailwind's built-in colours are switched off there, so a stray colour cannot creep in.
 - **Font:** Anek Latin by Ek Type, an Indian type foundry (open licence, OFL). One file covers every weight and width, so names use the wide cut and text the normal one. It is served by our own app (`@fontsource-variable/anek-latin`), so no visitor's IP address goes to a font service.
@@ -385,3 +387,23 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **Accessible by default:** visible keyboard focus, real labels, pressed states announced, animation off for people who ask for less motion.
 - **Rejected:** a component library (looks like every other app and hides the CSS I want to be able to explain) and an icon package (five small icons are drawn in one file).
 - **Not done:** dark mode. The colours are named by role, so it can be added in one place.
+
+## 060. A modern workspace look, with light and dark themes (replaces 059)
+
+- **Why change:** the nameplate theme felt old-school. I compared three modern mockups (workspace, friendly cards, dark dashboard) and chose the workspace.
+- **The idea:** the doctor list on the left, the chosen doctor's whole week on the right, so booking needs no page changes. `/` and `/doctors/:id` share one parent route, so the search and the list stay put while the right side changes.
+- **Rows are times, columns are days:** 11:00 is at the same height in every column, so days are easy to compare and a gap means that time is taken.
+- **Colour has a meaning:** green = a free time, ink (black, or near-white in dark) = your own choice: the time you picked, unsaved hours, your next visit. Red is only for errors and cancelling. Doctors with the same speciality share an avatar colour.
+- **Phones get a different layout, not a squeezed one:** list and doctor become two pages, and the week becomes "pick a day, then a time". `useMediaQuery` chooses, so only one version is in the page at a time.
+- **Themes: Light, Dark or Device.** Every colour is `light-dark(light value, dark value)` in `index.css`, and `color-scheme` on `<html>` decides which one the browser uses. The screens never mention a theme.
+- **Rejected:** Tailwind's `dark:` classes (every element needs its colours written twice, and one is always forgotten).
+- **No white flash:** `public/theme.js` runs before the page is drawn and applies the saved choice. It is a file, not an inline script, so a strict Content-Security-Policy can allow it in Phase 5. The choice is in `localStorage`, which is fine for a preference and still forbidden for tokens.
+- **Account menu:** the browser's own `popover`, which closes on Escape or an outside click without a library.
+- **Font:** Geist (open licence, OFL), served by our own app like the previous one.
+
+## 061. Doctor search also returns the next free time
+
+- **Chose:** `nextFreeAt` on every doctor in `GET /doctors` and `GET /doctors/:id`: the start of the first free future slot, or `null`.
+- **One query for the whole page:** an aggregation finds the earliest free slot of all doctors on the page together. Asking once per doctor would be 20 extra queries for a page of 20 (the "N+1 queries" problem).
+- **Rejected:** saving the next free time on the doctor profile. It would need an update on every booking, cancel, reschedule and hours change, and would silently become wrong as time passes.
+- **It is a hint, not a promise:** someone can take that time a second later. The atomic update at booking time is still what decides.

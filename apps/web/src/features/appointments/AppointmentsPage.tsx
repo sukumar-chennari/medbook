@@ -2,7 +2,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { Pager } from '../../components/Pager';
-import { errorBox, pageTitle, primaryButton } from '../../components/styles';
+import { errorBox, page as pageBox, pageTitle, primaryButton } from '../../components/styles';
 import { addDays, clinicToday } from '../../lib/clinic-time';
 import { useAuthStore } from '../../stores/auth';
 import { listAppointments, type ListParams } from './api';
@@ -38,7 +38,7 @@ export function AppointmentsPage() {
   const views: View[] = isDoctor ? ['today', 'upcoming', 'all'] : ['upcoming', 'all'];
   const [view, setView] = useState<View>(views[0]);
   const [page, setPage] = useState(1);
-  const title = isDoctor ? 'My patients' : 'My appointments';
+  const title = isDoctor ? 'My patients' : 'My visits';
 
   const { data, isPending, isError, error, isPlaceholderData } = useQuery({
     // The user id is part of the key, so one person can never be shown another's cached list.
@@ -50,13 +50,20 @@ export function AppointmentsPage() {
   // Say "booked" only while that appointment really is booked: cancelling or moving it hides this.
   const justBooked = data?.appointments.some((a) => a.id === bookedId && a.status === 'booked');
 
+  // The list is sorted by time, so the first booked visit still to come is the next one.
+  const next =
+    view !== 'all' && page === 1
+      ? data?.appointments.find((a) => a.status === 'booked' && new Date(a.start) > new Date())
+      : undefined;
+  const others = data?.appointments.filter((a) => a !== next) ?? [];
+
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className={pageBox}>
       <title>{`${title} · MedBook`}</title>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className={pageTitle}>{title}</h1>
         <div
-          className="flex rounded-lg bg-dado p-1 max-sm:w-full"
+          className="flex rounded-lg bg-mist p-1 max-sm:w-full"
           role="group"
           aria-label="Which visits to show"
         >
@@ -69,7 +76,7 @@ export function AppointmentsPage() {
                 setView(v);
                 setPage(1);
               }}
-              className="min-h-10 flex-1 rounded-md px-5 font-semibold text-ink hover:text-enamel aria-pressed:bg-white aria-pressed:text-enamel"
+              className="min-h-9 flex-1 rounded-md px-4 font-medium text-ink-soft hover:text-ink aria-pressed:bg-page aria-pressed:text-ink aria-pressed:shadow-sm"
             >
               {labels[v]}
             </button>
@@ -78,10 +85,7 @@ export function AppointmentsPage() {
       </div>
 
       {justBooked && (
-        <p
-          role="status"
-          className="mt-6 rounded-md bg-enamel-tint px-4 py-3 font-semibold text-enamel-deep"
-        >
+        <p role="status" className="mt-6 rounded-lg bg-free-tint px-4 py-3 font-medium text-free">
           Your visit is booked.
         </p>
       )}
@@ -90,8 +94,8 @@ export function AppointmentsPage() {
         {isPending && (
           <div className="space-y-4">
             <span className="sr-only">Loading visits</span>
-            <div className="skeleton h-32" />
-            <div className="skeleton h-32" />
+            <div className="skeleton h-52" />
+            <div className="skeleton h-20" />
           </div>
         )}
         {isError && (
@@ -101,7 +105,7 @@ export function AppointmentsPage() {
         )}
         {data && data.appointments.length === 0 && (
           <div className="py-10">
-            <p className="text-xl font-semibold">{emptyText[view]}</p>
+            <p className="text-lg font-medium">{emptyText[view]}</p>
             {!isDoctor && (
               <Link to="/" className={`${primaryButton} mt-5`}>
                 Find a doctor
@@ -111,11 +115,18 @@ export function AppointmentsPage() {
         )}
         {data && data.appointments.length > 0 && (
           <>
-            <ul className={`space-y-4 transition-opacity ${isPlaceholderData ? 'opacity-50' : ''}`}>
-              {data.appointments.map((a) => (
-                <AppointmentCard key={a.id} appointment={a} />
-              ))}
-            </ul>
+            <div className={`transition-opacity ${isPlaceholderData ? 'opacity-50' : ''}`}>
+              {next && <AppointmentCard key={next.id} appointment={next} next />}
+              {others.length > 0 && (
+                <ul className="mt-5 divide-y divide-line overflow-hidden rounded-2xl border border-line">
+                  {others.map((a) => (
+                    <li key={a.id}>
+                      <AppointmentCard appointment={a} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
             <Pager
               page={data.page}
               total={data.total}

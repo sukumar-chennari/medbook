@@ -1,16 +1,21 @@
-// Looks used in more than one place, so they stay identical. Every control is at least 44px tall,
+// Looks used in more than one place, so they stay identical. Every control is at least 40px tall,
 // which is a comfortable size for a thumb.
 const button =
-  'inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 text-base font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45';
+  'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-40';
 
-export const primaryButton = `${button} bg-enamel text-white hover:bg-enamel-deep`;
-export const secondaryButton = `${button} border border-line bg-white text-enamel hover:border-enamel`;
-export const quietButton = `${button} text-enamel hover:bg-enamel-tint`;
-export const dangerButton = `${button} bg-alert text-white hover:brightness-90`;
+export const primaryButton = `${button} bg-ink text-page enabled:hover:bg-ink/85 [a&]:hover:bg-ink/85`;
+export const secondaryButton = `${button} border border-edge bg-page enabled:hover:bg-mist`;
+export const quietButton = `${button} text-ink-soft enabled:hover:bg-mist enabled:hover:text-ink`;
+export const dangerButton = `${button} bg-alert text-page enabled:hover:bg-alert/85`;
+// The same two jobs on an ink panel (see `on-ink` in index.css).
+export const inkPrimaryButton = `${button} bg-page text-ink enabled:hover:bg-page/85`;
+export const inkSecondaryButton = `${button} bg-page/12 text-page enabled:hover:bg-page/22`;
 
 export const input =
-  'block w-full rounded-md border border-line bg-white px-3.5 text-base placeholder:text-ink-soft/80 hover:border-enamel/50 aria-invalid:border-alert';
+  'block w-full rounded-lg border border-edge bg-page px-3 text-base placeholder:text-ink-soft hover:border-ink-soft aria-invalid:border-alert';
 
-export const errorBox = 'rounded-md bg-alert-tint px-4 py-3 text-alert';
-export const pageTitle = 'lettering text-3xl sm:text-4xl';
-export const textLink = 'font-semibold text-enamel underline-offset-4 hover:underline';
+export const errorBox = 'rounded-lg bg-alert-tint px-4 py-3 text-alert';
+export const page = 'mx-auto max-w-5xl px-4 py-7 sm:px-6 lg:py-10';
+export const pageTitle = 'title text-3xl';
+export const textLink =
+  'font-medium underline decoration-edge underline-offset-4 hover:decoration-ink';

@@ -8,5 +8,8 @@ export default defineConfig(
   js.configs.recommended,
   tseslint.configs.recommended,
   { languageOptions: { globals: globals.node } },
-  { files: ['apps/web/**/*.{ts,tsx}'], languageOptions: { globals: globals.browser } },
+  {
+    files: ['apps/web/**/*.{ts,tsx}', 'apps/web/public/*.js'],
+    languageOptions: { globals: globals.browser },
+  },
 );

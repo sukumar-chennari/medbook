@@ -75,7 +75,7 @@ export function RegisterPage() {
         <button
           type="submit"
           disabled={isSubmitting}
-          className={`${primaryButton} min-h-12 w-full text-lg`}
+          className={`${primaryButton} min-h-11 w-full`}
         >
           {isSubmitting ? 'Creating account…' : 'Create account'}
         </button>
