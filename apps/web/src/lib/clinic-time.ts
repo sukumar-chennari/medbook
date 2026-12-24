@@ -33,6 +33,9 @@ export const formatTime = (moment: string) => time.format(new Date(moment));
 export const clinicClock = (moment: string) => clock.format(new Date(moment));
 export const formatLongDay = (moment: string) => longDay.format(new Date(moment));
 
+// "2026-12-24" -> "Thursday, 24 December"
+export const longDayOf = (date: string) => formatLongDay(`${date}T12:00:00+05:30`);
+
 // "2026-12-24" -> { weekday: "Thu", day: "24", month: "Dec" }
 export function dateParts(date: string) {
   const midday = new Date(`${date}T12:00:00+05:30`);

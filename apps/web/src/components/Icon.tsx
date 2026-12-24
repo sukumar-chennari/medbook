@@ -7,6 +7,9 @@ const paths = {
   left: 'm14 6-6 6 6 6',
   right: 'm10 6 6 6-6 6',
   down: 'm6 10 6 6 6-6',
+  chart: 'M5 20v-7M12 20V4M19 20V9',
+  people:
+    'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.5 20a6.5 6.5 0 0 1 13 0M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8',
 };
 
 export type IconName = keyof typeof paths;

@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Outlet, useMatch, useOutletContext, useParams } from 'react-router';
+import { detailPane, workspace } from '../../components/styles';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import { useRoomForTwoPanes } from '../../lib/useMediaQuery';
 import { searchDoctors, type Doctor } from './api';
@@ -31,7 +32,7 @@ export function DoctorsWorkspace() {
   const doctors = search.data?.doctors ?? [];
 
   return (
-    <div className="lg:grid lg:grid-cols-[19rem_1fr] xl:grid-cols-[22rem_1fr]">
+    <div className={workspace}>
       {!openId && <title>Doctors · MedBook</title>}
       {(twoPanes || !openId) && (
         <DoctorList
@@ -42,7 +43,7 @@ export function DoctorsWorkspace() {
         />
       )}
       {(twoPanes || openId) && (
-        <div className="min-w-0 px-4 py-6 sm:px-6 lg:py-9 xl:px-10">
+        <div className={detailPane}>
           <Outlet context={doctors} />
         </div>
       )}

@@ -25,6 +25,16 @@ export async function register(input: RegisterInput): Promise<void> {
   await login({ email: input.email, password: input.password });
 }
 
+// A new doctor turns the invite link into a password. Like register, this does not log them in.
+export async function acceptInvite(token: string, password: string): Promise<void> {
+  const { user } = await api<{ user: User }>('/auth/accept-invite', {
+    method: 'POST',
+    body: { token, password },
+    auth: false,
+  });
+  await login({ email: user.email, password });
+}
+
 export async function logout(): Promise<void> {
   try {
     await api('/auth/logout', { method: 'POST', auth: false });

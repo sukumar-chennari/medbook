@@ -1,13 +1,14 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import type { UseQueryResult } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { Avatar } from '../../components/Avatar';
-import { Icon } from '../../components/Icon';
 import { Pager } from '../../components/Pager';
-import { errorBox, input, quietButton } from '../../components/styles';
+import { SearchBox } from '../../components/SearchBox';
+import { Select } from '../../components/Select';
+import { errorBox, listPane, quietButton } from '../../components/styles';
 import { clinicDateOf, formatTime, shortDay } from '../../lib/clinic-time';
 import { doctorName } from '../../lib/format';
-import { searchDoctors, type Doctor, type DoctorList as DoctorPage } from './api';
+import type { Doctor, DoctorList as DoctorPage } from './api';
+import { useSpecialities } from './useSpecialities';
 
 export interface Filters {
   text: string;
@@ -27,13 +28,11 @@ export function DoctorList({ filters, onFilter, search, shownId }: DoctorListPro
   const filtered = filters.text !== '' || filters.speciality !== '';
 
   return (
-    // On a wide screen the list stays in view and scrolls on its own.
-    <section
-      aria-label="Doctors"
-      className="px-4 py-6 lg:sticky lg:top-15 lg:h-[calc(100dvh-3.75rem)] lg:overflow-y-auto lg:border-r lg:border-line lg:px-3.5 lg:py-4"
-    >
+    <section aria-label="Doctors" className={listPane}>
       <h1 className="title mb-5 text-3xl lg:sr-only">Doctors</h1>
       <SearchBox
+        label="Search by name or speciality"
+        placeholder="Name or speciality"
         value={filters.text}
         // A new search always starts on page 1.
         onChange={(text) => onFilter({ ...filters, text, page: 1 })}
@@ -125,52 +124,6 @@ function DoctorRow({ doctor, shown }: { doctor: Doctor; shown: boolean }) {
   );
 }
 
-function SearchBox({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const ref = useRef<HTMLInputElement>(null);
-
-  // Pressing "/" anywhere jumps to the search box, as on GitHub, unless you are already typing.
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      const typing = (event.target as HTMLElement).closest('input, textarea, select');
-      if (event.key !== '/' || typing) return;
-      event.preventDefault(); // do not also type the "/"
-      ref.current?.focus();
-    }
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, []);
-
-  return (
-    <div className="relative">
-      <label htmlFor="doctor-search" className="sr-only">
-        Search by name or speciality
-      </label>
-      <Icon
-        name="search"
-        className="pointer-events-none absolute top-1/2 left-3.5 size-4.5 -translate-y-1/2 text-ink-soft"
-      />
-      <input
-        ref={ref}
-        id="doctor-search"
-        type="search"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder="Name or speciality"
-        className={`${input} min-h-11 pl-10`}
-      />
-      {value === '' && (
-        <kbd
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 rounded-md border border-line px-1.5 font-sans text-xs text-ink-soft max-lg:hidden"
-        >
-          /
-        </kbd>
-      )}
-    </div>
-  );
-}
-
-// The choices come from the doctors we really have, so no choice ever leads to an empty list.
 function SpecialityFilter({
   value,
   onChange,
@@ -178,30 +131,18 @@ function SpecialityFilter({
   value: string;
   onChange: (value: string) => void;
 }) {
-  const { data } = useQuery({
-    queryKey: ['specialities'],
-    queryFn: () => searchDoctors({ page: 1, limit: 50 }),
-    staleTime: 5 * 60_000,
-  });
-  const names = [...new Set(data?.doctors.map((d) => d.speciality))].sort();
-
+  const names = useSpecialities();
   return (
-    <div className="relative mt-2">
-      <select
-        aria-label="Speciality"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className={`${input} min-h-11 appearance-none pr-9 ${value === '' ? 'text-ink-soft' : ''}`}
-      >
-        <option value="">All specialities</option>
-        {names.map((name) => (
-          <option key={name}>{name}</option>
-        ))}
-      </select>
-      <Icon
-        name="down"
-        className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-ink-soft"
-      />
-    </div>
+    <Select
+      label="Speciality"
+      hideLabel
+      value={value}
+      onChange={onChange}
+      className="mt-2"
+      options={[
+        { value: '', label: 'All specialities' },
+        ...names.map((name) => ({ value: name, label: name })),
+      ]}
+    />
   );
 }
