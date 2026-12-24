@@ -407,3 +407,38 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **One query for the whole page:** an aggregation finds the earliest free slot of all doctors on the page together. Asking once per doctor would be 20 extra queries for a page of 20 (the "N+1 queries" problem).
 - **Rejected:** saving the next free time on the doctor profile. It would need an update on every booking, cancel, reschedule and hours change, and would silently become wrong as time passes.
 - **It is a hint, not a promise:** someone can take that time a second later. The atomic update at booking time is still what decides.
+
+## 062. New doctors get an invite link and choose their own password
+
+- **Chose:** `POST /admin/doctors` creates the account **without** a password and returns a random invite token, once. The admin gives the doctor the link `/invite#<token>`; `POST /auth/accept-invite` turns the invite into a password.
+- **Why:** the admin never knows a doctor's password, so nobody else can log in as the doctor. Doctors read private reasons for visits, so this matters.
+- **Rejected:** the admin types a first password (two people know it, and it is usually never changed), and doctors registering themselves (then an admin has to check who they really are).
+- **Same recipe as refresh tokens:** 32 random bytes, only a SHA-256 hash in the database, valid for 72 hours, used in one atomic update. Five people using the link in the same instant: one wins (a test proves it).
+- **The token goes after a `#`:** browsers never send that part to a server, so it cannot end up in access logs.
+- **A new link replaces the old one, and only exists for a doctor without a password.** Otherwise "send a new invite" would be a way to take over an account.
+- **A trap we avoided:** login compares unknown emails with a throwaway hash, so that they take as long as real ones. An invited account has no hash either, so that throwaway password would have opened it. Login now refuses any account without a password, and a test tries exactly that.
+- **For now the admin copies the link by hand.** Sending it by email comes with the email jobs in Phase 4.
+
+## 063. Switching a doctor off is one field, and booked visits stay
+
+- **Chose:** `active: false` on the account. Login, refresh, the public search, the free-slot list and booking all look at that one field, so there is no second copy that can disagree.
+- **Booked visits stay.** A patient's visit should never disappear silently. The admin sees `upcomingVisits` and cancels them one by one if needed.
+- **Free slots stay in the database too.** Nobody can see or book them, and when the doctor returns they are simply back. No new slots are made while the doctor is off; switching on tops the calendar up.
+- **Booking checks the switch itself.** Hiding a doctor from the search is not enough: a patient may still have the page open. They get `409 DOCTOR_UNAVAILABLE` and the slot is given back.
+- **Rejected:** deleting the doctor (old visits would point at nobody), and deleting the free slots (more steps that can fail halfway, and a cancelled visit would create a free one again).
+- **Cost:** each public search asks for the list of active doctor ids first. There are few doctors, and `users` now has an index on `role`.
+- **Known limit:** an access token the doctor already has works for up to 15 more minutes (the same trade-off as a role change). All refresh tokens are cancelled at once.
+
+## 064. An audit log of admin changes
+
+- **Chose:** a collection `auditLogs` with who (`actorId`), what (`action`), which record (`resourceType`, `resourceId`), from where (`ip`) and when. Written for every admin change, and when a doctor uses an invite.
+- **Only ids.** No names, emails or reasons, so the log itself is not a new place where private data can leak.
+- **Written after the work succeeded,** so it never claims something that did not happen. If the line cannot be saved, the server log shouts about it and the request still succeeds: the change is already made, and an error would only make the admin do it again.
+- **Not done yet:** a screen to read it (use the Mongo browser), logging of reads, and logging what patients and doctors do.
+
+## 065. What an admin sees of a visit
+
+- **Chose:** own routes under `/admin`. `GET /admin/appointments` shows every visit with both names, filtered by doctor, status and date; `POST /admin/appointments/:id/cancel` cancels one, with the same atomic code as everybody else.
+- **Never the reason.** It is health information between patient and doctor, and running the clinic does not need it. The admin answers are built from a type that has no `reason` field, instead of removing it afterwards.
+- **One guard for the whole router:** `authenticate` and `requireRole('admin')` stand in front of all of `/admin`, so a route added later cannot be left open. A test takes the routes from the API docs and tries every one as nobody, as a patient and as a doctor.
+- **`GET /admin/stats`:** doctors by status, number of patients, and visits and free times for today and the next six Indian days. MongoDB counts per day; the code fills in the empty days.

@@ -39,20 +39,15 @@ export function createAppointmentsRouter(auth: AuthConfig): Router {
 
   // POST /appointments/:id/cancel
   // The patient who booked it, or the doctor it is with, may cancel (decision 053). The service
-  // checks the appointment really belongs to the person in the token.
+  // checks the appointment really belongs to the person in the token. (Admins have their own
+  // route in routes/admin.ts, which writes the audit log and never returns the reason.)
   router.post(
     '/:id/cancel',
     authenticate(auth),
     requireRole('patient', 'doctor'),
     async (req, res) => {
       const { id } = appointmentIdSchema.parse(req.params);
-      const { id: userId, role } = req.user!;
-      // requireRole above guarantees the role is one of these two.
-      const appointment = await cancelAppointment(
-        { id: userId, role: role as 'patient' | 'doctor' },
-        id,
-      );
-      res.json({ appointment });
+      res.json({ appointment: await cancelAppointment(req.user!, id) });
     },
   );
 

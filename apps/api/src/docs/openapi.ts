@@ -1,9 +1,19 @@
-import { z } from 'zod';
 import { APPOINTMENT_STATUSES } from '../models/appointment';
 import { USER_ROLES } from '../models/user';
 import { bookAppointmentSchema, rescheduleSchema } from '../schemas/appointments';
-import { loginSchema, registerSchema } from '../schemas/auth';
+import { acceptInviteSchema, loginSchema, registerSchema } from '../schemas/auth';
 import { availabilitySchema } from '../schemas/slots';
+import { adminPaths, adminSchemas } from './admin';
+import {
+  errorResponse,
+  fromZod,
+  jsonBody,
+  rateLimited,
+  ref,
+  refreshCookieHeader,
+  validationError,
+  type Json,
+} from './helpers';
 
 // The OpenAPI document: a machine-readable description of every endpoint.
 // Swagger UI turns it into the page at /docs, and later the AI agent can read it too.
@@ -12,95 +22,6 @@ import { availabilitySchema } from '../schemas/slots';
 // so the docs cannot say "8 characters" while the code says 10.
 // Everything else (paths, responses) is written by hand below. A test checks that
 // every real route is listed here, so a new endpoint without docs fails CI.
-
-type Json = Record<string, unknown>;
-
-const ref = (name: string): Json => ({ $ref: `#/components/schemas/${name}` });
-const jsonBody = (schema: Json): Json => ({ content: { 'application/json': { schema } } });
-
-// Zod turns the schema into JSON Schema. The email format is lost through .pipe(), so put it back.
-function fromZod(schema: z.ZodType): Json {
-  const json = z.toJSONSchema(schema, { target: 'openapi-3.0', io: 'input' }) as Json;
-  const properties = json.properties as Record<string, Json> | undefined;
-  if (properties?.email) properties.email.format = 'email';
-  return json;
-}
-
-// One reusable way to describe an error response, with example codes.
-function errorResponse(description: string, examples: Record<string, [string, string]>): Json {
-  return {
-    description,
-    content: {
-      'application/json': {
-        schema: ref('ErrorResponse'),
-        examples: Object.fromEntries(
-          Object.entries(examples).map(([name, [code, message]]) => [
-            name,
-            { value: { error: { code, message } } },
-          ]),
-        ),
-      },
-    },
-  };
-}
-
-const validationError: Json = {
-  description: 'The input is invalid. `details` names each wrong field (never its value).',
-  content: {
-    'application/json': {
-      schema: ref('ErrorResponse'),
-      example: {
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Invalid input',
-          details: [{ field: 'password', message: 'Password must be at least 8 characters' }],
-        },
-      },
-    },
-  },
-};
-
-const refreshCookieHeader: Json = {
-  'Set-Cookie': {
-    description:
-      'Sets `refresh_token`: httpOnly, SameSite=Strict, Path=/auth (Secure in production). ' +
-      'The browser stores it and sends it back to /auth/refresh and /auth/logout by itself.',
-    schema: { type: 'string' },
-  },
-};
-
-// The "slow down" answer, shared by every rate-limited endpoint. `rule` says what the limit is.
-function rateLimited(rule: string): Json {
-  return {
-    description: `Too many requests from this IP address. Limit: ${rule}. Wait \`Retry-After\` seconds.`,
-    headers: {
-      'Retry-After': {
-        description: 'Seconds until you may try again',
-        schema: { type: 'integer' },
-      },
-      'RateLimit-Limit': {
-        description: 'Requests allowed per window',
-        schema: { type: 'integer' },
-      },
-      'RateLimit-Remaining': {
-        description: 'Requests left in this window',
-        schema: { type: 'integer' },
-      },
-      'RateLimit-Reset': {
-        description: 'Seconds until the window resets',
-        schema: { type: 'integer' },
-      },
-    },
-    content: {
-      'application/json': {
-        schema: ref('ErrorResponse'),
-        example: {
-          error: { code: 'RATE_LIMITED', message: 'Too many requests. Try again in 42 seconds' },
-        },
-      },
-    },
-  };
-}
 
 export function buildOpenApiSpec(): Json {
   return {
@@ -137,6 +58,7 @@ export function buildOpenApiSpec(): Json {
       { name: 'Doctors', description: 'Find doctors (public)' },
       { name: 'Appointments', description: 'Book, cancel, reschedule and list appointments' },
       { name: 'Auth', description: 'Register, log in, refresh, log out, who am I' },
+      { name: 'Admin', description: 'Manage doctors, see every visit, numbers (admins only)' },
     ],
     paths: {
       '/health': {
@@ -409,6 +331,7 @@ export function buildOpenApiSpec(): Json {
             '409': errorResponse('The slot cannot be booked', {
               taken: ['SLOT_TAKEN', 'This slot is no longer available. Please pick another'],
               past: ['SLOT_IN_THE_PAST', 'This slot has already started'],
+              doctorOff: ['DOCTOR_UNAVAILABLE', 'This doctor is not taking appointments right now'],
             }),
           },
         },
@@ -497,6 +420,7 @@ export function buildOpenApiSpec(): Json {
             '409': errorResponse('The old appointment cannot be moved, or the new slot is gone', {
               taken: ['SLOT_TAKEN', 'This slot is no longer available. Please pick another'],
               past: ['SLOT_IN_THE_PAST', 'This slot has already started'],
+              doctorOff: ['DOCTOR_UNAVAILABLE', 'This doctor is not taking appointments right now'],
               notMovable: [
                 'APPOINTMENT_NOT_CANCELLABLE',
                 'This appointment is already cancelled or completed',
@@ -512,7 +436,7 @@ export function buildOpenApiSpec(): Json {
           summary: 'Create a patient account',
           description:
             'The role is always `patient`. Any `role` sent by the client is ignored. ' +
-            'Doctors and admins are created by an admin or the seed script.',
+            'Doctors are invited by an admin (POST /admin/doctors).',
           requestBody: { required: true, ...jsonBody(ref('RegisterRequest')) },
           responses: {
             '201': { description: 'Account created', ...jsonBody(ref('UserResponse')) },
@@ -542,7 +466,30 @@ export function buildOpenApiSpec(): Json {
             '401': errorResponse('Wrong email or password', {
               invalidCredentials: ['INVALID_CREDENTIALS', 'Incorrect email or password'],
             }),
+            '403': errorResponse('The password is right, but an admin switched the account off', {
+              off: ['ACCOUNT_OFF', 'This account is switched off. Please ask the clinic'],
+            }),
             '429': rateLimited('5 login attempts per minute per IP address (right or wrong)'),
+          },
+        },
+      },
+      '/auth/accept-invite': {
+        post: {
+          tags: ['Auth'],
+          summary: 'Choose a password with an invite link (new doctors)',
+          description:
+            'The token is the part of the invite link after the `#`. It works **once**, for 72 ' +
+            'hours. Afterwards log in with POST /auth/login.',
+          requestBody: { required: true, ...jsonBody(ref('AcceptInviteRequest')) },
+          responses: {
+            '200': { description: 'Password saved', ...jsonBody(ref('UserResponse')) },
+            '400': errorResponse('Bad input, or the link is unknown, used, replaced or too old', {
+              invalidInvite: [
+                'INVALID_INVITE',
+                'This link has expired or was already used. Please ask the clinic for a new one',
+              ],
+            }),
+            '429': rateLimited('5 requests per minute per IP address'),
           },
         },
       },
@@ -594,6 +541,7 @@ export function buildOpenApiSpec(): Json {
           },
         },
       },
+      ...adminPaths,
     },
     components: {
       securitySchemes: {
@@ -607,6 +555,8 @@ export function buildOpenApiSpec(): Json {
       schemas: {
         RegisterRequest: fromZod(registerSchema),
         LoginRequest: fromZod(loginSchema),
+        AcceptInviteRequest: fromZod(acceptInviteSchema),
+        ...adminSchemas,
         User: {
           type: 'object',
           required: ['id', 'name', 'email', 'role', 'createdAt'],

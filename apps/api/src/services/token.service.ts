@@ -35,6 +35,16 @@ export function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
+// An invite link carries the same kind of random token. It is shown once, to the admin who made it;
+// the database keeps only the hash (decision 062).
+const INVITE_HOURS = 72;
+
+export function newInvite(now: Date = new Date()) {
+  const token = randomBytes(32).toString('base64url');
+  const expiresAt = new Date(now.getTime() + INVITE_HOURS * 60 * 60 * 1000);
+  return { token, tokenHash: hashToken(token), expiresAt };
+}
+
 export async function issueSession(
   user: TokenUser,
   config: AuthConfig,
@@ -57,4 +67,9 @@ export async function issueSession(
 // Used on logout, and when a token that was already used shows up again.
 export async function revokeFamily(family: string): Promise<void> {
   await RefreshToken.updateMany({ family, revokedAt: null }, { revokedAt: new Date() });
+}
+
+// Ends every login of one person, on every device. Used when an account is switched off.
+export async function revokeAllSessions(userId: string): Promise<void> {
+  await RefreshToken.updateMany({ userId, revokedAt: null }, { revokedAt: new Date() });
 }

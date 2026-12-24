@@ -98,7 +98,7 @@ describe('seed script', () => {
     const admin = await User.findOne({ role: 'admin' }).select('+passwordHash');
 
     expect(admin?.passwordHash).toMatch(/^\$argon2id\$/);
-    expect(await argon2.verify(admin!.passwordHash, SEED_PASSWORD)).toBe(true);
+    expect(await argon2.verify(admin!.passwordHash!, SEED_PASSWORD)).toBe(true);
   });
 
   it('links every doctor profile to a doctor account, and copies the name', async () => {

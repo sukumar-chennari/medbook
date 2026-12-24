@@ -1,7 +1,7 @@
 import { Schema, model } from 'mongoose';
 
 // booked    = the patient holds the slot
-// cancelled = the patient (or doctor) gave the slot back (step 2e)
+// cancelled = the patient, the doctor or an admin gave the slot back (step 2e)
 // completed = the visit happened
 export const APPOINTMENT_STATUSES = ['booked', 'cancelled', 'completed'] as const;
 export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number];
@@ -35,5 +35,7 @@ appointmentSchema.index(
 // Lists ("my appointments", "my day") filter by person and sort by time, so index exactly that.
 appointmentSchema.index({ patientId: 1, start: 1 });
 appointmentSchema.index({ doctorId: 1, start: 1 });
+// The admin's list is by time only, for everybody.
+appointmentSchema.index({ start: 1 });
 
 export const Appointment = model('Appointment', appointmentSchema);

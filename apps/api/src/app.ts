@@ -10,6 +10,7 @@ import type { Logger } from './lib/logger';
 import type { RateLimitStore } from './lib/rate-limit-store';
 import { errorHandler } from './middleware/error-handler';
 import { rateLimit } from './middleware/rate-limit';
+import { createAdminRouter } from './routes/admin';
 import { createAppointmentsRouter } from './routes/appointments';
 import { createAuthRouter } from './routes/auth';
 import { createDoctorsRouter } from './routes/doctors';
@@ -78,12 +79,14 @@ export function createApp({
     rateLimit({ store: rateLimitStore, name, ...rateLimits[name] });
   app.use('/doctors', createDoctorsRouter(auth, limiter('search')));
   app.use('/appointments', createAppointmentsRouter(auth));
+  app.use('/admin', createAdminRouter(auth));
   app.use(
     '/auth',
     createAuthRouter(auth, {
       register: limiter('register'),
       login: limiter('login'),
       refresh: limiter('refresh'),
+      invite: limiter('invite'),
     }),
   );
 

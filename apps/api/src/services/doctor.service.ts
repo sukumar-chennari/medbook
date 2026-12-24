@@ -2,11 +2,12 @@ import type { Types } from 'mongoose';
 import { AppError } from '../lib/errors';
 import { DoctorProfile } from '../models/doctor-profile';
 import type { DoctorSearchInput } from '../schemas/doctors';
+import { doctorIds, isActiveDoctor } from './doctor-status';
 import { nextFreeStarts } from './slot.service';
 
 // The doctor's "id" in our API is the id of their USER account (not of the profile).
 // Slots and appointments will point at the same id, so there is only one kind of doctor id.
-interface ProfileRow {
+export interface ProfileRow {
   userId: Types.ObjectId;
   name: string;
   speciality: string;
@@ -36,12 +37,17 @@ function escapeRegex(text: string): string {
 
 const contains = (text: string) => ({ $regex: escapeRegex(text), $options: 'i' }); // i = ignore case
 
-export async function searchDoctors({ q, speciality, page, limit }: DoctorSearchInput) {
-  const filters: Record<string, unknown>[] = [];
+// One page of these doctors, sorted by name. Patients search the active ones; the admin page uses
+// the same search for the others too.
+export async function findProfiles(
+  ids: Types.ObjectId[],
+  { q, speciality, page, limit }: DoctorSearchInput,
+): Promise<{ rows: ProfileRow[]; total: number }> {
+  const filters: Record<string, unknown>[] = [{ userId: { $in: ids } }];
   // q matches the name OR the speciality, so "cardio" and "rao" both work from one search box.
   if (q) filters.push({ $or: [{ name: contains(q) }, { speciality: contains(q) }] });
   if (speciality) filters.push({ speciality: contains(speciality) });
-  const filter = filters.length > 0 ? { $and: filters } : {};
+  const filter = { $and: filters };
 
   const [rows, total] = await Promise.all([
     DoctorProfile.find(filter)
@@ -51,13 +57,23 @@ export async function searchDoctors({ q, speciality, page, limit }: DoctorSearch
       .lean(),
     DoctorProfile.countDocuments(filter),
   ]);
+  return { rows, total };
+}
 
+export async function searchDoctors(query: DoctorSearchInput) {
+  const { rows, total } = await findProfiles(await doctorIds('active'), query);
   const nextFree = await nextFreeStarts(rows.map((row) => row.userId));
-  return { doctors: rows.map((row) => toPublicDoctor(row, nextFree)), page, limit, total };
+  return {
+    doctors: rows.map((row) => toPublicDoctor(row, nextFree)),
+    page: query.page,
+    limit: query.limit,
+    total,
+  };
 }
 
 export async function getDoctor(id: string) {
-  const row = await DoctorProfile.findOne({ userId: id }).lean();
+  // An invited or switched-off doctor looks exactly like one that does not exist.
+  const row = (await isActiveDoctor(id)) && (await DoctorProfile.findOne({ userId: id }).lean());
   if (!row) throw new AppError(404, 'DOCTOR_NOT_FOUND', 'No doctor with this id');
   return toPublicDoctor(row, await nextFreeStarts([row.userId]));
 }

@@ -1,8 +1,10 @@
 import { Router, type CookieOptions, type RequestHandler, type Response } from 'express';
 import { authenticate } from '../middleware/authenticate';
-import { loginSchema, registerSchema } from '../schemas/auth';
+import { acceptInviteSchema, loginSchema, registerSchema } from '../schemas/auth';
+import { audit } from '../lib/audit';
 import { AppError } from '../lib/errors';
 import {
+  acceptInvite,
   getCurrentUser,
   loginUser,
   logoutSession,
@@ -18,13 +20,19 @@ export interface AuthLimiters {
   register: RequestHandler;
   login: RequestHandler;
   refresh: RequestHandler;
+  invite: RequestHandler;
 }
 
 const noLimit: RequestHandler = (_req, _res, next) => next();
 
 export function createAuthRouter(
   config: AuthConfig,
-  limiters: AuthLimiters = { register: noLimit, login: noLimit, refresh: noLimit },
+  limiters: AuthLimiters = {
+    register: noLimit,
+    login: noLimit,
+    refresh: noLimit,
+    invite: noLimit,
+  },
 ): Router {
   const router = Router();
 
@@ -50,6 +58,14 @@ export function createAuthRouter(
     const input = registerSchema.parse(req.body);
     const user = await registerUser(input);
     res.status(201).json({ user });
+  });
+
+  // POST /auth/accept-invite   { "token": "...", "password": "..." }
+  // Like register, it does not log the doctor in: the web app calls login next.
+  router.post('/accept-invite', limiters.invite, async (req, res) => {
+    const user = await acceptInvite(acceptInviteSchema.parse(req.body));
+    await audit(req, user.id, 'doctor.join', user.id);
+    res.json({ user });
   });
 
   // POST /auth/login

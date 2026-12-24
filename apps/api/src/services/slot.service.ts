@@ -14,6 +14,7 @@ import {
 import { DoctorProfile } from '../models/doctor-profile';
 import { Slot } from '../models/slot';
 import type { SlotQueryInput } from '../schemas/slots';
+import { doctorIds, isActiveDoctor } from './doctor-status';
 
 // Slots are created this many days ahead (decision 034). A nightly job will keep the window
 // rolling in Phase 4; until then `make slots` (or saving availability) tops it up.
@@ -114,7 +115,9 @@ export async function generateSlotsForDoctor(
 
 export async function generateSlotsForAllDoctors(options: { now?: Date } = {}): Promise<number> {
   let created = 0;
-  for await (const profile of DoctorProfile.find().select('userId').lean().cursor()) {
+  // Nobody can book a doctor who is switched off, so do not keep making slots for them.
+  const profiles = DoctorProfile.find({ userId: { $in: await doctorIds('active') } });
+  for await (const profile of profiles.select('userId').lean().cursor()) {
     created += await generateSlotsForDoctor(profile.userId.toString(), options);
   }
   return created;
@@ -173,7 +176,7 @@ export async function listFreeSlots(
   query: SlotQueryInput,
   now: Date = new Date(),
 ) {
-  if (!(await DoctorProfile.exists({ userId: doctorId }))) {
+  if (!(await isActiveDoctor(doctorId))) {
     throw new AppError(404, 'DOCTOR_NOT_FOUND', 'No doctor with this id');
   }
 

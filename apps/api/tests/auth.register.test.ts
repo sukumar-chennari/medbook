@@ -46,7 +46,7 @@ describe('POST /auth/register', () => {
 
     expect(stored?.passwordHash).not.toBe(valid.password);
     expect(stored?.passwordHash).toMatch(/^\$argon2id\$/);
-    expect(await argon2.verify(stored!.passwordHash, valid.password)).toBe(true);
+    expect(await argon2.verify(stored!.passwordHash!, valid.password)).toBe(true);
   });
 
   it('ignores a role sent by the client, so nobody can register as admin', async () => {

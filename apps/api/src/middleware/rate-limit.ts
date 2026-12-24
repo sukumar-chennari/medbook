@@ -1,4 +1,5 @@
-import type { Request, RequestHandler } from 'express';
+import type { RequestHandler } from 'express';
+import { clientIp } from '../lib/client-ip';
 import { AppError } from '../lib/errors';
 import type { RateLimitStore } from '../lib/rate-limit-store';
 
@@ -12,14 +13,6 @@ export interface RateLimitOptions {
   windowSeconds: number;
   // If Redis does not answer within this time, we stop waiting (see "fail open" below).
   timeoutMs?: number;
-}
-
-// Who is the visitor? Their IP address. Two small details:
-//  - "::ffff:1.2.3.4" is just how Node writes the IPv4 address 1.2.3.4, so strip the prefix.
-//  - req.ip is only the real visitor if Express is told how many proxies (like Nginx) stand in
-//    front of it ("trust proxy", set in app.ts). Otherwise everyone would share Nginx's IP.
-function visitorKey(req: Request): string {
-  return (req.ip ?? 'unknown').replace(/^::ffff:/, '');
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
@@ -37,7 +30,7 @@ export function rateLimit(options: RateLimitOptions): RequestHandler {
   const { store, name, limit, windowSeconds, timeoutMs = 500 } = options;
 
   return async (req, res, next) => {
-    const key = `rl:${name}:${visitorKey(req)}`;
+    const key = `rl:${name}:${clientIp(req)}`;
 
     let count: number;
     let ttlMs: number;
