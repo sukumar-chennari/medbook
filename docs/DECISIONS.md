@@ -373,6 +373,7 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **Dropdowns instead of free text:** the API accepts only full and half hours, so the screen offers only those. Most invalid input becomes impossible instead of being reported.
 - **Same rules checked twice:** end after start, and no overlap on the same day. In the browser for quick feedback (plain functions in `week.ts`, easy to test), in the API for safety.
 - **At most 3 blocks a day** in the screen. The API limits the whole week to 21.
+- **"Copy to other days" (added later):** one day's hours can be copied to any other days. Days without hours are ticked already, days with hours are not, and ticking one says that its hours get replaced. Sunday is never ticked for the doctor. It only changes the draft, so the API did not change. **Rejected:** one "same for all days" button, because it would overwrite a day that is different on purpose and open Sundays unnoticed.
 - **Known limit:** the last possible end time is 23:30, because the API's clock format has no 24:00.
 
 ## 059. The look of the web app: a clinic nameplate

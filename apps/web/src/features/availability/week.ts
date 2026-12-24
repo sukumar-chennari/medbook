@@ -45,6 +45,28 @@ export function problemWith(
   return overlaps ? 'This overlaps another block on the same day' : null;
 }
 
+// The days a copy is offered for first: the ones without hours. Not Sunday, because most clinics
+// are closed then, and opening it should be a choice.
+export function daysToFill(week: AvailabilityWindow[]): number[] {
+  const free = (day: number) => !week.some((w) => w.dayOfWeek === day);
+  return DAYS.map((day) => day.number).filter((day) => day !== 0 && free(day));
+}
+
+// The week after giving the days in `to` the same hours as `from`. What those days had is replaced,
+// not added to, so a copy can never overlap with older hours.
+export function copyDay<T extends AvailabilityWindow>(
+  week: T[],
+  from: number,
+  to: number[],
+  create: (window: AvailabilityWindow) => T,
+): T[] {
+  const source = week.filter((w) => w.dayOfWeek === from);
+  const copies = to.flatMap((dayOfWeek) =>
+    source.map(({ startTime, endTime }) => create({ dayOfWeek, startTime, endTime })),
+  );
+  return [...week.filter((w) => !to.includes(w.dayOfWeek)), ...copies];
+}
+
 // A comparable text form of a week, so we can tell whether anything really changed.
 export function fingerprint(windows: AvailabilityWindow[]): string {
   return windows
