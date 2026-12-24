@@ -76,7 +76,28 @@ describe('an access token that ran out', () => {
     const results = await Promise.all([1, 2, 3, 4, 5].map(() => api('/doctors')));
 
     expect(results).toHaveLength(5);
-    // Twice would look like a stolen token to the server, and log the person out.
+    // Two at the same time would look like a stolen token to the server, and log the person out.
+    expect(refreshes).toHaveLength(1);
+  });
+
+  // Found by GitHub's slower computer: the first request had already fetched a new token when the
+  // "expired" answer to the second one arrived, and that one fetched another.
+  it('is not replaced again for a request whose "expired" answer comes late', async () => {
+    expiredSession();
+    const refreshes = answer('POST /auth/refresh', () => ({ user: patient, accessToken: 'new' }));
+    let sendLateAnswer = () => {};
+    const late = new Promise<void>((done) => (sendLateAnswer = done));
+    answer('GET /appointments', async ({ token }) => {
+      if (token === 'Bearer new') return pageOf('appointments', []);
+      await late;
+      return failure(401, 'UNAUTHORIZED', '');
+    });
+
+    const slow = api('/appointments');
+    await api('/doctors'); // fails, fetches a new token and succeeds
+    sendLateAnswer();
+
+    await expect(slow).resolves.toMatchObject({ total: 0 });
     expect(refreshes).toHaveLength(1);
   });
 
