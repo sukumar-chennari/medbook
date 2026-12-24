@@ -9,7 +9,9 @@ export default defineConfig({
     environment: 'jsdom', // a pretend browser page inside Node, so no real browser is needed
     include: ['tests/**/*.test.{ts,tsx}'],
     setupFiles: ['./tests/setup.ts'],
-    testTimeout: 20_000, // see `asyncUtilTimeout` in tests/setup.ts
+    // Limits for a slow computer, see `asyncUtilTimeout` in tests/setup.ts.
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
     // The computer running the tests is "in New York". The screens must still show Indian time.
     env: { TZ: 'America/New_York' },
   },

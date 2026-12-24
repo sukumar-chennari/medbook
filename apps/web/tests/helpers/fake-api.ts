@@ -9,7 +9,16 @@ import type { User } from '../../src/stores/auth';
 // come from here. No API, no database. The data below is made up.
 
 export const API = 'http://localhost:4000';
-export const server = setupServer();
+
+// A request no test prepared an answer for never reaches a real server. It is written down here,
+// and tests/setup.ts then fails the test.
+export const unanswered: string[] = [];
+export const server = setupServer(
+  http.all('*', ({ request }) => {
+    unanswered.push(`${request.method} ${request.url}`);
+    return HttpResponse.error();
+  }),
+);
 
 // Thursday 24 December 2026, 9:00 in the morning in India.
 export const NOW = '2026-12-24T09:00:00+05:30';
