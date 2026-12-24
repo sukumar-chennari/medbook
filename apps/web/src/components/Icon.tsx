@@ -6,6 +6,7 @@ const paths = {
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-14v5l3.5 2',
   left: 'm14 6-6 6 6 6',
   right: 'm10 6 6 6-6 6',
+  down: 'm6 10 6 6 6-6',
 };
 
 export type IconName = keyof typeof paths;

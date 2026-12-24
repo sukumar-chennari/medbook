@@ -1,8 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { Avatar } from '../../components/Avatar';
 import {
   dangerButton,
   errorBox,
+  inkPrimaryButton,
+  inkSecondaryButton,
   primaryButton,
   quietButton,
   secondaryButton,
@@ -10,16 +13,22 @@ import {
 import {
   clinicDateOf,
   dateParts,
+  daysAway,
   formatLongDay,
   formatTime,
-  relativeDay,
+  shortDay,
 } from '../../lib/clinic-time';
 import { doctorName } from '../../lib/format';
 import type { Slot } from '../doctors/api';
 import { SlotPicker } from '../doctors/SlotPicker';
 import { cancelAppointment, rescheduleAppointment, type Appointment } from './api';
 
-export function AppointmentCard({ appointment }: { appointment: Appointment }) {
+interface AppointmentCardProps {
+  appointment: Appointment;
+  next?: boolean; // the next visit gets the large ink card, the others are plain rows
+}
+
+export function AppointmentCard({ appointment, next = false }: AppointmentCardProps) {
   const { id, doctorId, start, end, status, reason, doctor, patient } = appointment;
   const queryClient = useQueryClient();
   // Which extra panel is open under the card, if any.
@@ -29,6 +38,8 @@ export function AppointmentCard({ appointment }: { appointment: Appointment }) {
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['appointments'] });
     void queryClient.invalidateQueries({ queryKey: ['slots', doctorId] });
+    void queryClient.invalidateQueries({ queryKey: ['doctor', doctorId] });
+    void queryClient.invalidateQueries({ queryKey: ['doctors'] });
   };
   const cancel = useMutation({ mutationFn: () => cancelAppointment(id), onSettled: refresh });
   const move = useMutation({
@@ -42,78 +53,78 @@ export function AppointmentCard({ appointment }: { appointment: Appointment }) {
   const canChange = status === 'booked' && new Date(start) > new Date();
   const error = cancel.error ?? move.error;
 
+  // A patient sees the doctor, a doctor sees the patient.
+  const who = doctor ? doctorName(doctor.name) : (patient?.name ?? '');
+  const avatar = <Avatar name={who} group={doctor?.speciality} />;
   const date = clinicDateOf(start);
-  const { weekday, day, month } = dateParts(date);
-  const cancelled = status === 'cancelled';
+
+  const actions = canChange && panel === null && (
+    <div className="flex gap-2 max-sm:w-full max-sm:*:flex-1">
+      {/* Only patients get `doctor` in the data, and only patients may reschedule. */}
+      {doctor && (
+        <button
+          type="button"
+          className={next ? inkPrimaryButton : secondaryButton}
+          onClick={() => setPanel('reschedule')}
+        >
+          Reschedule
+        </button>
+      )}
+      <button
+        type="button"
+        className={next ? inkSecondaryButton : doctor ? quietButton : secondaryButton}
+        onClick={() => setPanel('cancel')}
+      >
+        Cancel visit
+      </button>
+    </div>
+  );
 
   return (
-    <li className="rounded-xl border border-line bg-white">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-4 p-4 sm:gap-x-6 sm:p-5">
-        {/* The date as a small plate, so a list of visits reads down the left edge. */}
-        <div
-          className={`flex w-20 shrink-0 flex-col items-center self-start rounded-lg py-3.5 leading-tight ${
-            cancelled ? 'bg-wall text-ink-soft' : 'plate'
-          }`}
-        >
-          <span className="text-sm font-medium">{weekday}</span>
-          <span className="lettering text-3xl">{day}</span>
-          <span className="text-sm font-medium">{month}</span>
-        </div>
-
-        <div className="min-w-0 flex-1 basis-40">
-          <p className="flex flex-wrap items-baseline gap-x-3">
-            <span
-              className={`lettering text-2xl ${cancelled ? 'text-ink-soft line-through decoration-2' : ''}`}
-            >
-              {formatTime(start)}
-            </span>
-            <span className="text-ink-soft">
-              {cancelled ? 'Cancelled' : status === 'completed' ? 'Completed' : relativeDay(date)}
-            </span>
+    <>
+      {next ? (
+        <div className="on-ink rounded-2xl p-5 sm:p-7">
+          <p className="opacity-75">
+            {doctor ? 'Your next visit is' : 'Your next patient is'} {daysAway(date)}
           </p>
-          <p className="mt-1 text-lg font-semibold">
-            {doctor ? doctorName(doctor.name) : patient?.name}
-            {doctor?.speciality && (
-              <span className="font-normal text-ink-soft"> · {doctor.speciality}</span>
-            )}
+          <p className="title mt-1 text-3xl sm:text-4xl">
+            {formatLongDay(start)}, {formatTime(start)}
           </p>
-          {reason && <p className="mt-0.5 break-words text-ink-soft">{reason}</p>}
-          <span className="sr-only">
-            {formatLongDay(start)}, until {formatTime(end)}
-          </span>
-        </div>
-
-        {canChange && panel === null && (
-          <div className="flex gap-2 max-sm:w-full max-sm:*:flex-1">
-            {/* Only patients get `doctor` in the data, and only patients may reschedule. */}
-            {doctor && (
-              <button
-                type="button"
-                className={secondaryButton}
-                onClick={() => setPanel('reschedule')}
-              >
-                Reschedule
-              </button>
-            )}
-            <button type="button" className={quietButton} onClick={() => setPanel('cancel')}>
-              Cancel visit
-            </button>
+          <div className="mt-7 flex flex-wrap items-center gap-x-3.5 gap-y-4">
+            {avatar}
+            <div className="min-w-0 flex-1 basis-40 leading-snug">
+              <p className="font-medium">{who}</p>
+              {doctor && <p className="text-sm opacity-75">{doctor.speciality}</p>}
+              {reason && <p className="text-sm break-words opacity-75">{reason}</p>}
+            </div>
+            {actions}
           </div>
-        )}
-      </div>
+        </div>
+      ) : (
+        <VisitRow
+          appointment={appointment}
+          day={shortDay(date)}
+          who={who}
+          avatar={avatar}
+          actions={actions}
+        />
+      )}
+      <span className="sr-only">Until {formatTime(end)}</span>
 
       {error && (
-        <p role="alert" className={`${errorBox} mx-4 mb-4 sm:mx-5 sm:mb-5`}>
+        <p role="alert" className={`${errorBox} mx-4 my-4`}>
           {error.message}
         </p>
       )}
 
       {canChange && panel === 'cancel' && (
-        <div className="flex flex-wrap items-center gap-3 border-t border-line p-4 sm:p-5">
-          <p className="mr-auto font-semibold">
-            Cancel this visit? The time opens up for other patients.
+        <div
+          className={`flex flex-wrap items-center gap-3 bg-mist p-4 sm:px-5 ${next ? 'mt-2 rounded-2xl' : ''}`}
+        >
+          <p className="mr-auto">
+            Cancel this visit? The time opens up for {doctor ? 'other patients' : 'someone else'}.
           </p>
-          <button type="button" className={quietButton} onClick={() => setPanel(null)}>
+          <button type="button" className={secondaryButton} onClick={() => setPanel(null)}>
             Keep it
           </button>
           <button
@@ -128,10 +139,16 @@ export function AppointmentCard({ appointment }: { appointment: Appointment }) {
       )}
 
       {canChange && panel === 'reschedule' && (
-        <div className="border-t border-line p-4 sm:p-5">
-          <h3 className="lettering mb-4 text-xl">Pick a new time</h3>
-          <SlotPicker doctorId={doctorId} selectedId={slot?.id ?? null} onSelect={setSlot} />
-          <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
+        <div
+          className={next ? 'mt-2 rounded-2xl border border-line p-4 sm:p-5' : 'px-4 pb-5 sm:px-5'}
+        >
+          <SlotPicker
+            title="Pick a new time"
+            doctorId={doctorId}
+            selectedId={slot?.id ?? null}
+            onSelect={setSlot}
+          />
+          <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
             <button
               type="button"
               className={quietButton}
@@ -158,6 +175,54 @@ export function AppointmentCard({ appointment }: { appointment: Appointment }) {
           </div>
         </div>
       )}
-    </li>
+    </>
+  );
+}
+
+function VisitRow({
+  appointment,
+  day,
+  who,
+  avatar,
+  actions,
+}: {
+  appointment: Appointment;
+  day: string;
+  who: string;
+  avatar: ReactNode;
+  actions: ReactNode;
+}) {
+  const { start, status, reason, doctor } = appointment;
+  const { weekday, day: dayNumber, month } = dateParts(clinicDateOf(start));
+  const cancelled = status === 'cancelled';
+  const near = day === 'Today' || day === 'Tomorrow';
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4 sm:px-5">
+      <p className={`w-26 leading-snug ${cancelled ? 'text-ink-soft' : ''}`}>
+        <span className={`block font-semibold ${cancelled ? 'line-through' : ''}`}>
+          {formatTime(start)}
+        </span>
+        <span className="text-sm text-ink-soft">
+          {near ? day : `${weekday} ${dayNumber} ${month}`}
+        </span>
+        {/* On a phone the status goes here, so it does not need a line of its own. */}
+        {status !== 'booked' && (
+          <span className="block text-sm capitalize sm:hidden">{status}</span>
+        )}
+      </p>
+      <span className="max-sm:hidden">{avatar}</span>
+      <div className="min-w-0 flex-1 basis-36 leading-snug">
+        <p className={cancelled ? 'text-ink-soft' : 'font-medium'}>{who}</p>
+        {doctor && <p className="text-sm text-ink-soft">{doctor.speciality}</p>}
+        {reason && <p className="text-sm break-words text-ink-soft">{reason}</p>}
+      </div>
+      {status !== 'booked' && (
+        <span className="rounded-md bg-mist px-2 py-1 text-sm text-ink-soft capitalize max-sm:hidden">
+          {status}
+        </span>
+      )}
+      {actions}
+    </div>
   );
 }

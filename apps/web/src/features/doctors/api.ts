@@ -6,19 +6,28 @@ export interface Doctor {
   speciality: string;
   bio: string;
   consultationFee: number;
+  nextFreeAt: string | null; // first free slot, or null when nothing is free
 }
 
-export interface DoctorPage {
+export interface DoctorList {
   doctors: Doctor[];
   page: number;
   limit: number;
   total: number;
 }
 
-export function searchDoctors(params: { q: string; page: number; limit: number }) {
-  const query = new URLSearchParams({ page: String(params.page), limit: String(params.limit) });
-  if (params.q) query.set('q', params.q);
-  return api<DoctorPage>(`/doctors?${query.toString()}`);
+export interface DoctorSearch {
+  q?: string;
+  speciality?: string;
+  page: number;
+  limit: number;
+}
+
+export function searchDoctors({ q, speciality, page, limit }: DoctorSearch) {
+  const query = new URLSearchParams({ page: String(page), limit: String(limit) });
+  if (q) query.set('q', q);
+  if (speciality) query.set('speciality', speciality);
+  return api<DoctorList>(`/doctors?${query.toString()}`);
 }
 
 export function getDoctor(id: string) {

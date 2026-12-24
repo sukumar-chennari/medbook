@@ -1,10 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router';
 import { logout } from '../features/auth/api';
 import { useAuthStore, type Role } from '../stores/auth';
+import { AccountMenu } from './AccountMenu';
 import { Icon, type IconName } from './Icon';
-import { quietButton } from './styles';
+import { Logo } from './Logo';
 
 interface NavItem {
   to: string;
@@ -12,11 +13,11 @@ interface NavItem {
   icon: IconName;
 }
 
-const find: NavItem = { to: '/', label: 'Find a doctor', icon: 'search' };
+const find: NavItem = { to: '/', label: 'Doctors', icon: 'search' };
 
 // Admins have no appointments of their own (the API answers 403), so no link for them.
 const navigation: Record<Role, NavItem[]> = {
-  patient: [find, { to: '/appointments', label: 'My appointments', icon: 'calendar' }],
+  patient: [find, { to: '/appointments', label: 'My visits', icon: 'calendar' }],
   doctor: [
     { to: '/appointments', label: 'My patients', icon: 'calendar' },
     { to: '/availability', label: 'My hours', icon: 'clock' },
@@ -33,6 +34,9 @@ export function Layout() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const items = user ? navigation[user.role] : [];
+  // A doctor's own page belongs to the "Doctors" link too.
+  const isCurrent = (to: string) =>
+    pathname === to || (to === '/' && pathname.startsWith('/doctors/'));
 
   // A new page starts at the top, as on a normal website.
   // (The braces matter: new browsers return a Promise from scrollTo, and an effect may return
@@ -48,59 +52,47 @@ export function Layout() {
   }
 
   return (
-    <div className="min-h-dvh pb-24 md:pb-12">
-      <header className="border-b border-line bg-white">
-        <div className="mx-auto flex h-18 max-w-6xl items-center gap-4 px-4 md:gap-8 sm:px-6">
-          <Link to="/" className="plate rounded-lg px-4 pt-2.5 pb-2" aria-label="MedBook, home">
-            <span className="lettering block text-xl">MedBook</span>
-          </Link>
-          <nav className="hidden h-full gap-7 md:flex" aria-label="Main">
-            {items.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end
-                className="flex items-center border-y-3 border-transparent font-medium text-ink-soft hover:text-ink aria-[current=page]:border-b-enamel aria-[current=page]:font-semibold aria-[current=page]:text-enamel"
-              >
-                {item.label}
-              </NavLink>
-            ))}
-          </nav>
-          <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-2">
-            <p className="min-w-0 text-right leading-tight">
-              <span className="block truncate font-semibold">{user?.name}</span>
-              <span className="block text-sm text-ink-soft capitalize">{user?.role}</span>
-            </p>
-            <button
-              type="button"
-              className={`${quietButton} -mr-2 shrink-0 max-sm:px-2`}
-              onClick={() => void onLogout()}
+    <div className="min-h-dvh pb-16 md:pb-0">
+      <header className="sticky top-0 z-20 flex h-15 items-center gap-6 border-b border-line bg-page px-4 sm:px-6">
+        <Link to="/" className="rounded-lg" aria-label="MedBook, home">
+          <Logo />
+        </Link>
+        <nav className="hidden gap-1 md:flex" aria-label="Main">
+          {items.map((item) => (
+            <Link
+              key={item.to}
+              to={item.to}
+              aria-current={isCurrent(item.to) ? 'page' : undefined}
+              className="rounded-lg px-3 py-1.5 font-medium text-ink-soft hover:text-ink aria-[current=page]:bg-mist aria-[current=page]:text-ink"
             >
-              Log out
-            </button>
-          </div>
+              {item.label}
+            </Link>
+          ))}
+        </nav>
+        <div className="ml-auto">
+          {user && <AccountMenu user={user} onLogout={() => void onLogout()} />}
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:py-12">
+      <main>
         <Outlet />
       </main>
 
       {items.length > 1 && (
         <nav
-          className="fixed inset-x-0 bottom-0 z-10 flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
+          className="fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-page pb-[env(safe-area-inset-bottom)] md:hidden"
           aria-label="Main"
         >
           {items.map((item) => (
-            <NavLink
+            <Link
               key={item.to}
               to={item.to}
-              end
-              className="flex h-16 flex-1 flex-col items-center justify-center gap-1 border-t-3 border-transparent text-sm font-medium text-ink-soft aria-[current=page]:border-enamel aria-[current=page]:font-semibold aria-[current=page]:text-enamel"
+              aria-current={isCurrent(item.to) ? 'page' : undefined}
+              className="flex h-16 flex-1 flex-col items-center justify-center gap-1 text-xs font-medium text-ink-soft aria-[current=page]:text-ink"
             >
               <Icon name={item.icon} />
               {item.label}
-            </NavLink>
+            </Link>
           ))}
         </nav>
       )}

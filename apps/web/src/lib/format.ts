@@ -4,5 +4,5 @@ export const rupees = new Intl.NumberFormat('en-IN', {
   maximumFractionDigits: 0,
 });
 
-// Names are stored without a title. On screen a doctor is "Dr. Anika Rao", as on a nameplate.
+// Names are stored without a title. On screen a doctor is "Dr. Anika Rao".
 export const doctorName = (name: string) => (/^dr\.?\s/i.test(name) ? name : `Dr. ${name}`);
