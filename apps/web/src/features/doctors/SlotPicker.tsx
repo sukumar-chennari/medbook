@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { errorBox, secondaryButton } from '../../components/styles';
 import { addDays, clinicDateOf, clinicToday, dateParts, daysBetween } from '../../lib/clinic-time';
+import { ApiError } from '../../lib/api';
 import { useRoomForWeek } from '../../lib/useMediaQuery';
 import { listSlots, type Slot } from './api';
 import { DayByDay } from './DayByDay';
@@ -85,7 +86,10 @@ export function SlotPicker({ title, doctorId, nextFreeAt, selectedId, onSelect }
 
       {isError ? (
         <p role="alert" className={errorBox}>
-          {error.message}
+          {/* Someone moving a visit knows this doctor, so "no doctor with this id" would confuse. */}
+          {error instanceof ApiError && error.code === 'DOCTOR_NOT_FOUND'
+            ? 'This doctor is not taking new visits right now.'
+            : error.message}
         </p>
       ) : (
         <Week
@@ -98,9 +102,11 @@ export function SlotPicker({ title, doctorId, nextFreeAt, selectedId, onSelect }
         />
       )}
       <p className="mt-3 text-sm text-ink-soft" aria-live="polite">
-        {data?.slots.length === 0
-          ? `Nothing is free this week.${week < WEEKS - 1 ? ' Try a later one.' : ''}`
-          : 'All times are Indian time.'}
+        {isError
+          ? ''
+          : data?.slots.length === 0
+            ? `Nothing is free this week.${week < WEEKS - 1 ? ' Try a later one.' : ''}`
+            : 'All times are Indian time.'}
       </p>
     </section>
   );

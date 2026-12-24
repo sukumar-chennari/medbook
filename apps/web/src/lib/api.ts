@@ -59,9 +59,9 @@ async function doRefresh(): Promise<boolean> {
 // ---- Making requests -----------------------------------------------------------------
 
 interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH';
   body?: unknown;
-  // Public calls (login, register) skip the token and the refresh-and-retry step.
+  // Public calls (login, register, invite) skip the token and the refresh-and-retry step.
   auth?: boolean;
 }
 

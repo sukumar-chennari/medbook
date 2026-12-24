@@ -442,3 +442,19 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **Never the reason.** It is health information between patient and doctor, and running the clinic does not need it. The admin answers are built from a type that has no `reason` field, instead of removing it afterwards.
 - **One guard for the whole router:** `authenticate` and `requireRole('admin')` stand in front of all of `/admin`, so a route added later cannot be left open. A test takes the routes from the API docs and tries every one as nobody, as a patient and as a doctor.
 - **`GET /admin/stats`:** doctors by status, number of patients, and visits and free times for today and the next six Indian days. MongoDB counts per day; the code fills in the empty days.
+
+## 066. The admin screens
+
+- **Same look, same parts:** the doctors screen uses the two panes patients already have. The search box, the dropdown and the pane layout became shared components instead of copies.
+- **The guard in the browser is for comfort, not for safety.** `RequireAuth role="admin"` sends others to their own start page, so nobody lands on a screen full of errors. The real guard is the API: it checks the role in the token on every request, whatever the browser shows.
+- **The overview draws its own bars.** Seven rows with two numbers each need no chart library. The numbers stand next to the bars, so nothing depends on seeing a colour or guessing a length, and every row is a link to that day.
+- **Filters of the visits page live in the address** (`/admin/visits?day=...&doctor=...`). So the overview can link to one day, and Back and reload keep the filters.
+- **After any admin change, all admin data is asked again.** One switch can change the list, the visits and the overview. Working out exactly which would save a few small requests and is easy to get wrong.
+- **Opening "Doctors" goes to the first doctor's own address.** Showing "whoever is first in the list" went wrong: switch a doctor on while looking at "Switched off", and they left the list and the screen at once.
+- **The screen is honest about what does not exist yet:** after cancelling a visit it says that nobody gets a message. That changes with the notifications in Phase 4.
+
+## 067. The invite link in the browser
+
+- **Shown once, kept only in memory.** The API cannot show it again (it stores a hash), and we do not put it in the address, the browser history or `localStorage`. Reload, and it is gone: the admin makes a new link.
+- **The invite page asks for the password twice.** Register asks once. Here the link works only once and there is no "forgot password" yet, so a typing mistake would lock the doctor out.
+- **After saving, the doctor is logged in and lands on "My hours",** because without hours nobody can book them. The used link is also replaced in the browser history.

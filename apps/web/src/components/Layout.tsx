@@ -15,7 +15,6 @@ interface NavItem {
 
 const find: NavItem = { to: '/', label: 'Doctors', icon: 'search' };
 
-// Admins have no appointments of their own (the API answers 403), so no link for them.
 const navigation: Record<Role, NavItem[]> = {
   patient: [find, { to: '/appointments', label: 'My visits', icon: 'calendar' }],
   doctor: [
@@ -23,7 +22,11 @@ const navigation: Record<Role, NavItem[]> = {
     { to: '/availability', label: 'My hours', icon: 'clock' },
     find,
   ],
-  admin: [find],
+  admin: [
+    { to: '/admin', label: 'Overview', icon: 'chart' },
+    { to: '/admin/doctors', label: 'Doctors', icon: 'people' },
+    { to: '/admin/visits', label: 'Visits', icon: 'calendar' },
+  ],
 };
 
 // The frame around every logged-in page. On a wide screen the links sit in the top bar;
@@ -34,9 +37,10 @@ export function Layout() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const items = user ? navigation[user.role] : [];
-  // A doctor's own page belongs to the "Doctors" link too.
+  // The page of one doctor belongs to the "Doctors" link too.
   const isCurrent = (to: string) =>
-    pathname === to || (to === '/' && pathname.startsWith('/doctors/'));
+    pathname === to ||
+    (to !== '/admin' && pathname.startsWith(to === '/' ? '/doctors/' : `${to}/`));
 
   // A new page starts at the top, as on a normal website.
   // (The braces matter: new browsers return a Promise from scrollTo, and an effect may return

@@ -8,11 +8,17 @@ export const secondaryButton = `${button} border border-edge bg-page enabled:hov
 export const quietButton = `${button} text-ink-soft enabled:hover:bg-mist enabled:hover:text-ink`;
 export const dangerButton = `${button} bg-alert text-page enabled:hover:bg-alert/85`;
 // The same two jobs on an ink panel (see `on-ink` in index.css).
-export const inkPrimaryButton = `${button} bg-page text-ink enabled:hover:bg-page/85`;
+export const inkPrimaryButton = `${button} bg-page text-ink enabled:hover:bg-page/85 [a&]:hover:bg-page/85`;
 export const inkSecondaryButton = `${button} bg-page/12 text-page enabled:hover:bg-page/22`;
 
 export const input =
   'block w-full rounded-lg border border-edge bg-page px-3 text-base placeholder:text-ink-soft hover:border-ink-soft aria-invalid:border-alert';
+
+// The two-pane workspace: a list on the left that stays in view, one item on the right.
+export const workspace = 'lg:grid lg:grid-cols-[19rem_1fr] xl:grid-cols-[22rem_1fr]';
+export const listPane =
+  'px-4 py-6 lg:sticky lg:top-15 lg:h-[calc(100dvh-3.75rem)] lg:overflow-y-auto lg:border-r lg:border-line lg:px-3.5 lg:py-4';
+export const detailPane = 'min-w-0 px-4 py-6 sm:px-6 lg:py-9 xl:px-10';
 
 export const errorBox = 'rounded-lg bg-alert-tint px-4 py-3 text-alert';
 export const page = 'mx-auto max-w-5xl px-4 py-7 sm:px-6 lg:py-10';
