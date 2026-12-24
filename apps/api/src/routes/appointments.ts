@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import type { ReminderPlanner } from '../jobs/reminders';
 import { authenticate } from '../middleware/authenticate';
 import { requireRole } from '../middleware/require-role';
 import {
@@ -16,7 +17,7 @@ import {
 import type { AuthConfig } from '../services/token.service';
 
 // Everything here needs a login.
-export function createAppointmentsRouter(auth: AuthConfig): Router {
+export function createAppointmentsRouter(auth: AuthConfig, reminders: ReminderPlanner): Router {
   const router = Router();
 
   // GET /appointments?from=2026-12-22&to=2026-12-22&status=booked&page=1&limit=20
@@ -34,6 +35,7 @@ export function createAppointmentsRouter(auth: AuthConfig): Router {
   router.post('/', authenticate(auth), requireRole('patient'), async (req, res) => {
     const { slotId, reason } = bookAppointmentSchema.parse(req.body);
     const appointment = await bookAppointment(req.user!.id, slotId, reason);
+    await reminders.plan(appointment);
     res.status(201).json({ appointment });
   });
 
@@ -56,7 +58,10 @@ export function createAppointmentsRouter(auth: AuthConfig): Router {
   router.post('/:id/reschedule', authenticate(auth), requireRole('patient'), async (req, res) => {
     const { id } = appointmentIdSchema.parse(req.params);
     const { slotId } = rescheduleSchema.parse(req.body);
-    res.json(await rescheduleAppointment(req.user!.id, id, slotId));
+    const moved = await rescheduleAppointment(req.user!.id, id, slotId);
+    // The old visit is cancelled, so its own reminders will find that out and stay silent.
+    await reminders.plan(moved.appointment);
+    res.json(moved);
   });
 
   return router;

@@ -13,6 +13,7 @@ up: check-env ## Build and start everything, wait until healthy
 	@echo ""
 	@echo "Web:           http://localhost:5173"
 	@echo "API health:    http://localhost:4000/health"
+	@echo "Mailbox:       http://localhost:8025"
 	@echo "Mongo browser: http://localhost:8081"
 
 down: check-env ## Stop everything (data is kept)
@@ -34,7 +35,8 @@ slots: check-env ## Create bookable slots for the next 4 weeks
 	$(COMPOSE) exec api npm run slots
 
 test: check-env ## Run API tests inside a container
-	$(COMPOSE) run --rm --no-deps api npm test
+	@# Two test files at a time. Jest would take one per CPU core, too much for a laptop with 8 GB.
+	$(COMPOSE) run --rm --no-deps api npm test -- --maxWorkers=2
 
 lint: ## Lint all code (needs Node on your machine)
 	npm run lint

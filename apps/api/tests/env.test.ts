@@ -1,8 +1,9 @@
-import { loadEnv } from '../src/config/env';
+import { loadEnv, loadWorkerEnv } from '../src/config/env';
 
 const valid = {
   MONGO_URI: 'mongodb://x',
   REDIS_URL: 'redis://y',
+  SMTP_URL: 'smtp://z',
   JWT_ACCESS_SECRET: 'a'.repeat(32),
 };
 
@@ -29,5 +30,15 @@ describe('loadEnv', () => {
     expect(() => loadEnv({ ...valid, JWT_ACCESS_SECRET: 'too-short' })).toThrow(
       /JWT_ACCESS_SECRET/,
     );
+  });
+});
+
+describe('loadWorkerEnv', () => {
+  it('starts without the secret that signs tokens, and does not pass it on', () => {
+    const { JWT_ACCESS_SECRET, ...withoutSecret } = valid;
+
+    expect(loadWorkerEnv(withoutSecret).SMTP_URL).toBe('smtp://z');
+    expect(JSON.stringify(loadWorkerEnv(valid))).not.toContain(JWT_ACCESS_SECRET);
+    expect(() => loadWorkerEnv({ ...valid, SMTP_URL: undefined })).toThrow(/SMTP_URL/);
   });
 });

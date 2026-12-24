@@ -1,5 +1,7 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { audit } from '../lib/audit';
+import { inviteEmail } from '../emails/invite';
+import type { Mailer } from '../lib/mailer';
 import { authenticate } from '../middleware/authenticate';
 import { requireRole } from '../middleware/require-role';
 import {
@@ -23,8 +25,28 @@ import { cancelAsAdmin, listAllAppointments } from '../services/appointment.serv
 import type { AuthConfig } from '../services/token.service';
 
 // Everything the clinic's admin does. Each change writes one line in the audit log.
-export function createAdminRouter(auth: AuthConfig): Router {
+export function createAdminRouter(
+  auth: AuthConfig,
+  { mailer, webUrl }: { mailer: Mailer; webUrl: string },
+): Router {
   const router = Router();
+
+  // Emails the link and says whether that worked. It goes out right here and not through the queue
+  // (decision 071): the admin is waiting to hear if it worked, and the link is a secret that should
+  // not lie around in Redis. If it fails, the doctor still exists and the admin still has the link.
+  async function emailInvite(
+    req: Request,
+    { doctor, invite }: Awaited<ReturnType<typeof createDoctor>>,
+  ) {
+    let emailed = true;
+    try {
+      await mailer.send(inviteEmail({ doctor, invite, webUrl }));
+    } catch (err) {
+      emailed = false;
+      req.log.error({ err: (err as Error).message, doctorId: doctor.id }, 'invite email failed');
+    }
+    return { doctor, invite: { ...invite, emailed } };
+  }
 
   // The guards stand at the door of the whole router, not on each route, so a route added later
   // cannot be left open by accident.
@@ -41,11 +63,11 @@ export function createAdminRouter(auth: AuthConfig): Router {
   });
 
   // POST /admin/doctors   { name, email, speciality, bio, consultationFee }
-  // The answer holds the invite token. It is shown this one time only.
+  // The doctor gets the invite link by email. The answer holds it too, this one time only.
   router.post('/doctors', async (req, res) => {
     const created = await createDoctor(createDoctorSchema.parse(req.body));
     await audit(req, req.user!.id, 'doctor.create', created.doctor.id);
-    res.status(201).json(created);
+    res.status(201).json(await emailInvite(req, created));
   });
 
   router.get('/doctors/:id', async (req, res) => {
@@ -65,7 +87,7 @@ export function createAdminRouter(auth: AuthConfig): Router {
     const { id } = doctorIdSchema.parse(req.params);
     const renewed = await renewInvite(id);
     await audit(req, req.user!.id, 'doctor.invite', id);
-    res.json(renewed);
+    res.json(await emailInvite(req, renewed));
   });
 
   router.post('/doctors/:id/deactivate', async (req, res) => {

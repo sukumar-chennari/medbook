@@ -1,6 +1,5 @@
 import type { RateLimits } from '../../src/config/rate-limits';
 import type { AuthConfig } from '../../src/services/token.service';
-import { createMemoryStore } from './memory-store';
 
 // Token settings for tests. The secret is a fake that exists only in test code.
 export const testAuthConfig: AuthConfig = {
@@ -20,7 +19,3 @@ export const unlimitedRateLimits: RateLimits = {
   search: unlimited,
   invite: unlimited,
 };
-
-export function testRateLimitDeps() {
-  return { rateLimitStore: createMemoryStore(), rateLimits: unlimitedRateLimits };
-}

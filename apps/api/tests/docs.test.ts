@@ -1,23 +1,17 @@
 import SwaggerParser from '@apidevtools/swagger-parser';
 import type { Router } from 'express';
-import pino from 'pino';
 import request from 'supertest';
-import { createApp } from '../src/app';
 import { buildOpenApiSpec } from '../src/docs/openapi';
 import { createAdminRouter } from '../src/routes/admin';
 import { createAppointmentsRouter } from '../src/routes/appointments';
 import { createAuthRouter } from '../src/routes/auth';
 import { createDoctorsRouter } from '../src/routes/doctors';
 import { healthRouter } from '../src/routes/health';
-import { testAuthConfig, testRateLimitDeps } from './helpers/config';
+import { testAuthConfig } from './helpers/config';
+import { createFakeMailer } from './helpers/fake-mailer';
+import { buildApp } from './helpers/session';
 
-const app = createApp({
-  logger: pino({ level: 'silent' }),
-  corsOrigin: 'http://localhost:5173',
-  healthChecks: {},
-  auth: testAuthConfig,
-  ...testRateLimitDeps(),
-});
+const app = buildApp();
 
 // Lists "METHOD /full/path" for every route registered on a router.
 function routesOf(router: Router, prefix: string): string[] {
@@ -51,12 +45,14 @@ describe('OpenAPI spec', () => {
   });
 
   it('documents every real route, and nothing that does not exist', () => {
+    const reminders = { plan: async () => undefined };
+    const mailer = createFakeMailer();
     const real = [
       ...routesOf(healthRouter({}), '/health'),
       ...routesOf(createAuthRouter(testAuthConfig), '/auth'),
       ...routesOf(createDoctorsRouter(testAuthConfig), '/doctors'),
-      ...routesOf(createAppointmentsRouter(testAuthConfig), '/appointments'),
-      ...routesOf(createAdminRouter(testAuthConfig), '/admin'),
+      ...routesOf(createAppointmentsRouter(testAuthConfig, reminders), '/appointments'),
+      ...routesOf(createAdminRouter(testAuthConfig, { mailer, webUrl: '' }), '/admin'),
     ].sort();
 
     expect(documentedOperations().sort()).toEqual(real);

@@ -7,7 +7,9 @@ import swaggerUi from 'swagger-ui-express';
 import { buildOpenApiSpec } from './docs/openapi';
 import type { RateLimits } from './config/rate-limits';
 import type { Logger } from './lib/logger';
+import type { Mailer } from './lib/mailer';
 import type { RateLimitStore } from './lib/rate-limit-store';
+import type { ReminderPlanner } from './jobs/reminders';
 import { errorHandler } from './middleware/error-handler';
 import { rateLimit } from './middleware/rate-limit';
 import { createAdminRouter } from './routes/admin';
@@ -24,6 +26,8 @@ export interface AppDeps {
   auth: AuthConfig;
   rateLimitStore: RateLimitStore;
   rateLimits: RateLimits;
+  mailer: Mailer;
+  reminders: ReminderPlanner;
   // How many proxies (like Nginx) sit between the internet and this app. 0 = none.
   trustProxyHops?: number;
 }
@@ -37,6 +41,8 @@ export function createApp({
   auth,
   rateLimitStore,
   rateLimits,
+  mailer,
+  reminders,
   trustProxyHops = 0,
 }: AppDeps): Express {
   const app = express();
@@ -78,8 +84,8 @@ export function createApp({
   const limiter = (name: keyof RateLimits) =>
     rateLimit({ store: rateLimitStore, name, ...rateLimits[name] });
   app.use('/doctors', createDoctorsRouter(auth, limiter('search')));
-  app.use('/appointments', createAppointmentsRouter(auth));
-  app.use('/admin', createAdminRouter(auth));
+  app.use('/appointments', createAppointmentsRouter(auth, reminders));
+  app.use('/admin', createAdminRouter(auth, { mailer, webUrl: corsOrigin }));
   app.use(
     '/auth',
     createAuthRouter(auth, {

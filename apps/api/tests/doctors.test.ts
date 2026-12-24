@@ -1,14 +1,10 @@
-import pino from 'pino';
 import request from 'supertest';
-import { createApp } from '../src/app';
 import { defaultRateLimits } from '../src/config/rate-limits';
 import { DoctorProfile } from '../src/models/doctor-profile';
 import { Slot, type SlotStatus } from '../src/models/slot';
 import { User } from '../src/models/user';
-import { testAuthConfig } from './helpers/config';
 import { clearTestDb, DB_START_TIMEOUT_MS, startTestDb, stopTestDb } from './helpers/db';
 import { makeDoctor } from './helpers/doctors';
-import { createMemoryStore } from './helpers/memory-store';
 import { buildApp } from './helpers/session';
 
 const app = buildApp();
@@ -213,12 +209,7 @@ describe('GET /doctors', () => {
 
   it('is rate limited per IP', async () => {
     await seedThree();
-    const limited = createApp({
-      logger: pino({ level: 'silent' }),
-      corsOrigin: 'http://localhost:5173',
-      healthChecks: {},
-      auth: testAuthConfig,
-      rateLimitStore: createMemoryStore(),
+    const limited = buildApp({
       rateLimits: { ...defaultRateLimits, search: { limit: 2, windowSeconds: 60 } },
     });
 

@@ -1,0 +1,159 @@
+import { Queue, Worker } from 'bullmq';
+import type { Redis } from 'ioredis';
+import { reminderEmail } from '../emails/reminder';
+import type { Logger } from '../lib/logger';
+import type { Mailer } from '../lib/mailer';
+import { createRedis } from '../lib/redis';
+import { Appointment } from '../models/appointment';
+import { User } from '../models/user';
+
+// REMINDERS, in three parts:
+//
+//   1. createReminderQueue   the API writes "remind them at 10:00 tomorrow" into Redis
+//   2. createReminderWorker  another program (src/worker.ts) picks the note up when it is time
+//   3. sendReminder          looks the visit up again, and sends the email if it still makes sense
+//
+// Why not a timer inside the API? A timer lives in memory: restart the API and it is gone.
+// A note in Redis is still there.
+
+const QUEUE = 'reminders';
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const WEEK_IN_SECONDS = 7 * 24 * 60 * 60;
+
+// The two reminders, and how long before the visit each one goes out.
+const LEAD = { day: 24 * HOUR, hour: HOUR };
+export type ReminderKind = keyof typeof LEAD;
+
+// All that waits in Redis. No name, no email, no time: those are looked up when the email goes out,
+// so nothing private lies around and nothing can be out of date.
+interface ReminderData {
+  appointmentId: string;
+}
+
+export interface ReminderPlanner {
+  plan(appointment: { id: string; start: Date }): Promise<void>;
+}
+
+// ---------- 1. Planning (the API) ----------
+
+export function createReminderQueue(
+  redisUrl: string,
+  logger: Logger,
+  // Only tests change these: their own corner of Redis, and no minute of waiting.
+  { prefix, retryAfterMs = MINUTE }: { prefix?: string; retryAfterMs?: number } = {},
+): ReminderPlanner & { close(): Promise<void> } {
+  // Its own connection that gives up quickly. A patient is waiting for the answer to a booking.
+  const redis = createRedis(redisUrl, logger, { enableOfflineQueue: false, commandTimeout: 2_000 });
+  const queue = new Queue<ReminderData, void, ReminderKind>(QUEUE, {
+    connection: redis,
+    prefix,
+    defaultJobOptions: {
+      // If sending fails: again after 1, 2, 4 and 8 minutes.
+      attempts: 5,
+      backoff: { type: 'exponential', delay: retryAfterMs },
+      removeOnComplete: true,
+      removeOnFail: { age: WEEK_IN_SECONDS }, // long enough to look at what went wrong
+    },
+  });
+  // createRedis already logs connection problems. Without a listener they would be printed twice.
+  queue.on('error', () => undefined);
+
+  return {
+    // Never throws. The visit is already booked, and a missing reminder is no reason to tell the
+    // patient that the booking failed.
+    async plan({ id, start }) {
+      const jobs = (['day', 'hour'] as const)
+        .map((kind) => ({
+          name: kind,
+          data: { appointmentId: id },
+          opts: {
+            // Two jobs cannot have the same id, so planning twice does not send two emails.
+            jobId: `${id}-${kind}`,
+            delay: start.getTime() - LEAD[kind] - Date.now(),
+          },
+        }))
+        // Booked for this afternoon? Then the "one day before" moment has already passed.
+        .filter((job) => job.opts.delay > 0);
+      if (jobs.length === 0) return;
+
+      try {
+        // BullMQ would wait until Redis is back, however long that takes.
+        if (redis.status !== 'ready') throw new Error('Redis is not reachable');
+        await queue.addBulk(jobs);
+      } catch (err) {
+        logger.error({ err: (err as Error).message, appointmentId: id }, 'reminders not planned');
+      }
+    },
+    async close() {
+      await queue.close();
+      redis.disconnect();
+    },
+  };
+}
+
+// ---------- 2. Picking them up (the worker) ----------
+
+interface SendDeps {
+  mailer: Mailer;
+  webUrl: string;
+}
+
+export function createReminderWorker(
+  redis: Redis,
+  logger: Logger,
+  { prefix, ...deps }: SendDeps & { prefix?: string },
+) {
+  const worker = new Worker<ReminderData, void, ReminderKind>(
+    QUEUE,
+    async ({ name: kind, data: { appointmentId } }) => {
+      const sent = await sendReminder(appointmentId, kind, deps);
+      logger.info({ appointmentId, kind }, sent ? 'reminder sent' : 'reminder not needed any more');
+    },
+    { connection: redis, prefix, concurrency: 5 },
+  );
+  worker.on('error', (err) => logger.error({ err: err.message }, 'reminder worker error'));
+  worker.on('failed', (job, err) =>
+    logger.error(
+      {
+        err: err.message,
+        appointmentId: job?.data.appointmentId,
+        kind: job?.name,
+        attempt: job?.attemptsMade,
+      },
+      'reminder failed',
+    ),
+  );
+  return worker;
+}
+
+// ---------- 3. Sending one ----------
+
+// Says whether an email went out. If it throws, BullMQ tries again later.
+//
+// Cancelling or moving a visit does not have to find and remove its reminders. They wake up, see
+// that the visit is not booked any more, and stay silent. One check here covers every way a visit
+// can end, also the ones we have not built yet.
+export async function sendReminder(
+  appointmentId: string,
+  kind: ReminderKind,
+  { mailer, webUrl }: SendDeps,
+  now: Date = new Date(),
+): Promise<boolean> {
+  const visit = await Appointment.findById(appointmentId).lean();
+  if (visit?.status !== 'booked') return false;
+
+  // The worker may have been off for hours. Too late is worse than nothing, and if the
+  // "one hour before" reminder is due as well, that one is enough.
+  const timeLeft = visit.start.getTime() - now.getTime();
+  if (timeLeft <= 0 || (kind === 'day' && timeLeft <= LEAD.hour)) return false;
+
+  const [patient, doctor] = await Promise.all([
+    User.findById(visit.patientId).lean(),
+    User.findById(visit.doctorId).lean(),
+  ]);
+  if (!patient || !doctor) return false;
+
+  await mailer.send(reminderEmail({ patient, doctor, start: visit.start, webUrl, now }));
+  return true;
+}

@@ -1,18 +1,10 @@
 import argon2 from 'argon2';
-import pino from 'pino';
 import request from 'supertest';
-import { createApp } from '../src/app';
 import { User } from '../src/models/user';
-import { testAuthConfig, testRateLimitDeps } from './helpers/config';
 import { clearTestDb, DB_START_TIMEOUT_MS, startTestDb, stopTestDb } from './helpers/db';
+import { buildApp } from './helpers/session';
 
-const app = createApp({
-  logger: pino({ level: 'silent' }),
-  corsOrigin: 'http://localhost:5173',
-  healthChecks: {},
-  auth: testAuthConfig,
-  ...testRateLimitDeps(),
-});
+const app = buildApp();
 
 beforeAll(async () => {
   await startTestDb();
