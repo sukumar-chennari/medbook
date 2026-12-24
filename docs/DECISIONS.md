@@ -459,3 +459,13 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **Shown once, kept only in memory.** The API cannot show it again (it stores a hash), and we do not put it in the address, the browser history or `localStorage`. Reload, and it is gone: the admin makes a new link.
 - **The invite page asks for the password twice.** Register asks once. Here the link works only once and there is no "forgot password" yet, so a typing mistake would lock the doctor out.
 - **After saving, the doctor is logged in and lands on "My hours",** because without hours nobody can book them. The used link is also replaced in the browser history.
+
+## 068. Tests for the web app
+
+- **Chose:** Vitest with React Testing Library, in `apps/web/tests`. They open the whole app at an address and then do what a person does: find a button by its name, click it, read the result. They do not look at component state or CSS classes, so changing the design does not break them.
+- **Vitest here, Jest in the API.** The web app is built by Vite, and Vitest reads the same modern code without extra setup. Jest would need a translation step for things like `import.meta.env`. **Cost:** two test tools in one repo, but they are written almost the same way.
+- **MSW plays the API.** The app calls `fetch` as always, and MSW answers. **Rejected:** replacing our own `api()` function in tests, because then the token, the refresh and the error handling would never be tested.
+- **A request nobody prepared an answer for fails,** instead of going to a real server.
+- **It is always Thursday 24 December 2026, 9:00 in India, on a computer in New York.** So the result does not depend on the day, and a mistake with time zones shows up.
+- **What they cannot see:** the look of a page (jsdom draws nothing), and whether the real API still answers like the pretend one. The first we check by eye, the second is covered by the API's own tests. A few tests in a real browser against the real API would close that gap; not done yet.
+- **Checked that the tests can fail:** we broke the app on purpose in 16 ways (no admin guard, double booking on a double click, Sunday ticked, ...) and every one was caught.
