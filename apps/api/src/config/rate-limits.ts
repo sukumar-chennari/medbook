@@ -11,6 +11,7 @@ export interface RateLimits {
   register: LimitRule;
   refresh: LimitRule;
   search: LimitRule;
+  invite: LimitRule;
 }
 
 export const defaultRateLimits: RateLimits = {
@@ -24,4 +25,7 @@ export const defaultRateLimits: RateLimits = {
   // Browsing doctors is public, so it needs a limit too. A person clicking around makes a few
   // requests a minute; 60 leaves plenty of room while stopping scrapers that copy the whole list.
   search: { limit: 60, windowSeconds: 60 },
+  // Accepting an invite is done once. The code in the link cannot be guessed, so this only stops
+  // someone from keeping the server busy with password hashing.
+  invite: { limit: 5, windowSeconds: 60 },
 };

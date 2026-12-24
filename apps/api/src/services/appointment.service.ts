@@ -11,23 +11,30 @@ import { AppError, isDuplicateKeyError } from '../lib/errors';
 import { Appointment } from '../models/appointment';
 import { DoctorProfile } from '../models/doctor-profile';
 import { Slot } from '../models/slot';
-import { User } from '../models/user';
+import { User, type UserRole } from '../models/user';
 import type { AppointmentListInput } from '../schemas/appointments';
+import type { AdminAppointmentListInput } from '../schemas/admin';
+import { isActiveDoctor } from './doctor-status';
 
-export interface BookedAppointment {
+// An appointment without the reason. This is all an admin ever gets (decision 065).
+export interface Visit {
   id: string;
   doctorId: string;
   slotId: string;
   start: Date;
   end: Date;
   status: string;
-  reason: string;
   createdAt: Date;
 }
 
-// Turns a database row into the shape the API returns (ids as plain strings).
-function toBookedAppointment(appointment: {
-  id: string;
+// What the patient and their doctor get.
+export interface BookedAppointment extends Visit {
+  reason: string;
+}
+
+interface AppointmentRow {
+  _id: Types.ObjectId;
+  patientId: Types.ObjectId;
   doctorId: Types.ObjectId;
   slotId: Types.ObjectId;
   start: Date;
@@ -35,17 +42,23 @@ function toBookedAppointment(appointment: {
   status: string;
   reason?: string | null;
   createdAt: Date;
-}): BookedAppointment {
+}
+
+// Turns a database row into the shape the API returns (ids as plain strings).
+function toVisit(row: AppointmentRow): Visit {
   return {
-    id: appointment.id,
-    doctorId: appointment.doctorId.toString(),
-    slotId: appointment.slotId.toString(),
-    start: appointment.start,
-    end: appointment.end,
-    status: appointment.status,
-    reason: appointment.reason ?? '',
-    createdAt: appointment.createdAt,
+    id: row._id.toString(),
+    doctorId: row.doctorId.toString(),
+    slotId: row.slotId.toString(),
+    start: row.start,
+    end: row.end,
+    status: row.status,
+    createdAt: row.createdAt,
   };
+}
+
+function toBookedAppointment(row: AppointmentRow): BookedAppointment {
+  return { ...toVisit(row), reason: row.reason ?? '' };
 }
 
 // Books one slot for one patient.
@@ -74,6 +87,14 @@ export async function bookAppointment(
   // Step 2: write the appointment. If that fails, give the slot back; otherwise it would stay
   // "booked" with nobody in it (MongoDB here has no transactions, see decision 051).
   try {
+    // The search hides a doctor who was switched off, but a page opened earlier still shows times.
+    if (!(await isActiveDoctor(slot.doctorId))) {
+      throw new AppError(
+        409,
+        'DOCTOR_UNAVAILABLE',
+        'This doctor is not taking appointments right now',
+      );
+    }
     const appointment = await Appointment.create({
       patientId,
       doctorId: slot.doctorId,
@@ -112,11 +133,23 @@ function slotTaken(): AppError {
   return new AppError(409, 'SLOT_TAKEN', 'This slot is no longer available. Please pick another');
 }
 
-// Who may cancel: the patient who booked it, or the doctor it is with. `actor` comes from the
-// access token, never from the request body.
-export interface CancelActor {
+// The person in the access token, never somebody named in the request.
+export interface AppointmentActor {
   id: string;
-  role: 'patient' | 'doctor';
+  role: UserRole;
+}
+
+// "Whose appointments may this person touch?" as a database filter: a patient the ones they
+// booked, a doctor the ones with them, an admin all of them.
+function ownedBy(actor: AppointmentActor): { patientId?: string; doctorId?: string } {
+  switch (actor.role) {
+    case 'patient':
+      return { patientId: actor.id };
+    case 'doctor':
+      return { doctorId: actor.id };
+    case 'admin':
+      return {};
+  }
 }
 
 // Cancels one appointment (step 2e, decision 053). Same trick as booking, in reverse:
@@ -127,12 +160,12 @@ export interface CancelActor {
 //      stuck as "booked" (the known gap of decision 051), never a free slot with a booked
 //      appointment on it.
 export async function cancelAppointment(
-  actor: CancelActor,
+  actor: AppointmentActor,
   appointmentId: string,
   now: Date = new Date(),
 ): Promise<BookedAppointment> {
   // "Is it yours?" is part of the search itself, so someone else's appointment is simply not found.
-  const owner = actor.role === 'patient' ? { patientId: actor.id } : { doctorId: actor.id };
+  const owner = ownedBy(actor);
 
   const appointment = await Appointment.findOneAndUpdate(
     { _id: appointmentId, ...owner, status: 'booked', start: { $gt: now } },
@@ -151,7 +184,7 @@ export async function cancelAppointment(
 
 // The atomic update found nothing. Look again, only to give a helpful answer.
 async function whyNotCancellable(
-  owner: { patientId: string } | { doctorId: string },
+  owner: ReturnType<typeof ownedBy>,
   appointmentId: string,
 ): Promise<AppError> {
   const appointment = await Appointment.findOne({ _id: appointmentId, ...owner }).lean();
@@ -231,19 +264,12 @@ export async function rescheduleAppointment(
 // ---------------------------------------------------------------------------------------------
 const MAX_HISTORY_DAYS = 366;
 
-export interface AppointmentListItem extends BookedAppointment {
-  // A patient's list shows the doctor; a doctor's list shows the patient. Never an email.
-  doctor?: { id: string; name: string; speciality: string };
-  patient?: { id: string; name: string };
-}
-
-// The list is always the page of the person in the token. There is no way to name somebody else:
-// a patient is filtered by patientId, a doctor by doctorId. Soonest first.
-export async function listAppointments(
-  actor: CancelActor,
+// One page of appointments, soonest first. `who` limits it to one patient or one doctor.
+async function findPage(
+  who: ReturnType<typeof ownedBy>,
   query: AppointmentListInput,
-  now: Date = new Date(),
-) {
+  now: Date,
+): Promise<{ total: number; rows: AppointmentRow[] }> {
   // The schema already checked both are real dates, so parsing cannot fail here.
   const from = query.from ? parseClinicDate(query.from)! : clinicDateOf(now);
   const to = query.to ? parseClinicDate(query.to)! : null;
@@ -261,9 +287,8 @@ export async function listAppointments(
     }
   }
 
-  const owner = actor.role === 'patient' ? { patientId: actor.id } : { doctorId: actor.id };
   const filter = {
-    ...owner,
+    ...who,
     ...(query.status ? { status: query.status } : {}),
     // From the start of the first day up to (not including) the start of the day after the last.
     start: {
@@ -280,62 +305,84 @@ export async function listAppointments(
       .limit(query.limit)
       .lean(),
   ]);
+  return { total, rows };
+}
 
-  // One extra query for all the names on this page (not one per row).
-  const doctors =
-    actor.role === 'patient'
-      ? new Map(
-          (
-            await DoctorProfile.find({ userId: { $in: rows.map((r) => r.doctorId) } })
-              .select('userId name speciality')
-              .lean()
-          ).map((d) => [d.userId.toString(), d]),
-        )
-      : null;
-  const patients =
-    actor.role === 'doctor'
-      ? new Map(
-          (
-            await User.find({ _id: { $in: rows.map((r) => r.patientId) } })
-              .select('name')
-              .lean()
-          ).map((u) => [u._id.toString(), u]),
-        )
-      : null;
-
-  const appointments: AppointmentListItem[] = rows.map((row) => {
-    const item: AppointmentListItem = {
-      id: row._id.toString(),
-      doctorId: row.doctorId.toString(),
-      slotId: row.slotId.toString(),
-      start: row.start,
-      end: row.end,
-      status: row.status,
-      reason: row.reason ?? '',
-      createdAt: row.createdAt,
+// The names for one page, in one extra query (not one per row). Never an email.
+async function doctorsOf(rows: AppointmentRow[]) {
+  const profiles = await DoctorProfile.find({ userId: { $in: rows.map((r) => r.doctorId) } })
+    .select('userId name speciality')
+    .lean();
+  const byId = new Map(profiles.map((p) => [p.userId.toString(), p]));
+  return (row: AppointmentRow) => {
+    const id = row.doctorId.toString();
+    const profile = byId.get(id);
+    return {
+      id,
+      name: profile?.name ?? 'Unknown doctor',
+      speciality: profile?.speciality ?? '',
     };
-    if (doctors) {
-      const doctor = doctors.get(row.doctorId.toString());
-      item.doctor = {
-        id: row.doctorId.toString(),
-        name: doctor?.name ?? 'Unknown doctor',
-        speciality: doctor?.speciality ?? '',
-      };
-    }
-    if (patients) {
-      item.patient = {
-        id: row.patientId.toString(),
-        name: patients.get(row.patientId.toString())?.name ?? 'Unknown patient',
-      };
-    }
-    return item;
-  });
+  };
+}
 
+async function patientsOf(rows: AppointmentRow[]) {
+  const users = await User.find({ _id: { $in: rows.map((r) => r.patientId) } })
+    .select('name')
+    .lean();
+  const byId = new Map(users.map((u) => [u._id.toString(), u.name]));
+  return (row: AppointmentRow) => {
+    const id = row.patientId.toString();
+    return { id, name: byId.get(id) ?? 'Unknown patient' };
+  };
+}
+
+// The list is always the page of the person in the token. There is no way to name somebody else.
+// A patient's list shows the doctor; a doctor's list shows the patient.
+export async function listAppointments(
+  actor: { id: string; role: 'patient' | 'doctor' },
+  query: AppointmentListInput,
+  now: Date = new Date(),
+) {
+  const { total, rows } = await findPage(ownedBy(actor), query, now);
+  const base = { timezone: CLINIC_TIMEZONE, page: query.page, limit: query.limit, total };
+
+  if (actor.role === 'patient') {
+    const doctorOf = await doctorsOf(rows);
+    return {
+      ...base,
+      appointments: rows.map((row) => ({ ...toBookedAppointment(row), doctor: doctorOf(row) })),
+    };
+  }
+  const patientOf = await patientsOf(rows);
+  return {
+    ...base,
+    appointments: rows.map((row) => ({ ...toBookedAppointment(row), patient: patientOf(row) })),
+  };
+}
+
+// Every appointment of the clinic, for the admin: both names, but never the reason.
+export async function listAllAppointments(
+  { doctorId, ...query }: AdminAppointmentListInput,
+  now: Date = new Date(),
+) {
+  const { total, rows } = await findPage(doctorId ? { doctorId } : {}, query, now);
+  const [doctorOf, patientOf] = await Promise.all([doctorsOf(rows), patientsOf(rows)]);
   return {
     timezone: CLINIC_TIMEZONE,
     page: query.page,
     limit: query.limit,
     total,
-    appointments,
+    appointments: rows.map((row) => ({
+      ...toVisit(row),
+      doctor: doctorOf(row),
+      patient: patientOf(row),
+    })),
   };
+}
+
+// An admin cancels for the clinic. Same atomic cancel as everybody else, answered without the reason.
+export async function cancelAsAdmin(adminId: string, appointmentId: string): Promise<Visit> {
+  const cancelled = await cancelAppointment({ id: adminId, role: 'admin' }, appointmentId);
+  const { id, doctorId, slotId, start, end, status, createdAt } = cancelled;
+  return { id, doctorId, slotId, start, end, status, createdAt };
 }

@@ -13,6 +13,7 @@ export function createLogger(level: string, nodeEnv: string): Logger {
         'res.headers["set-cookie"]',
         '*.password',
         '*.passwordHash',
+        '*.token',
       ],
       censor: '[redacted]',
     },

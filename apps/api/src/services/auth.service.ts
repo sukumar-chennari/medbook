@@ -2,7 +2,7 @@ import argon2 from 'argon2';
 import { AppError, isDuplicateKeyError } from '../lib/errors';
 import { RefreshToken } from '../models/refresh-token';
 import { User, type UserRole } from '../models/user';
-import type { LoginInput, RegisterInput } from '../schemas/auth';
+import type { AcceptInviteInput, LoginInput, RegisterInput } from '../schemas/auth';
 import { hashToken, issueSession, revokeFamily, type AuthConfig } from './token.service';
 
 interface UserLike {
@@ -60,8 +60,14 @@ export async function loginUser({ email, password }: LoginInput, config: AuthCon
   const passwordOk = await argon2.verify(user?.passwordHash ?? (await getDummyHash()), password);
 
   // Same error and same words for "no such email" and "wrong password", on purpose.
-  if (!user || !passwordOk) {
+  // "No password yet" (an invited doctor) must be refused here too: without that check, the
+  // throwaway password above would open the account.
+  if (!user?.passwordHash || !passwordOk) {
     throw new AppError(401, 'INVALID_CREDENTIALS', 'Incorrect email or password');
+  }
+  // Only said to someone who knows the password, so a stranger learns nothing.
+  if (!user.active) {
+    throw new AppError(403, 'ACCOUNT_OFF', 'This account is switched off. Please ask the clinic');
   }
 
   const session = await issueSession({ id: user.id as string, role: user.role }, config);
@@ -94,10 +100,11 @@ export async function refreshSession(token: string, config: AuthConfig) {
     throw INVALID_REFRESH();
   }
 
-  // Read the user fresh from the database, so a changed role or a deleted account takes
-  // effect at the next refresh (within 15 minutes) instead of staying frozen in an old token.
+  // Read the user fresh from the database, so a changed role, a deleted account or one that was
+  // switched off takes effect at the next refresh (within 15 minutes) instead of staying frozen in
+  // an old token.
   const user = await User.findById(claimed.userId);
-  if (!user) {
+  if (!user?.active) {
     await revokeFamily(claimed.family);
     throw INVALID_REFRESH();
   }
@@ -117,6 +124,31 @@ export async function logoutSession(token: string | undefined): Promise<void> {
   if (!token) return;
   const existing = await RefreshToken.findOne({ tokenHash: hashToken(token) });
   if (existing) await revokeFamily(existing.family);
+}
+
+// An invited doctor opens the link and chooses a password (decision 062).
+export async function acceptInvite({ token, password }: AcceptInviteInput) {
+  const passwordHash = await argon2.hash(password);
+
+  // ONE atomic step again: "find the account with this invite, if it is still good, and turn the
+  // invite into a password". So a link works exactly once, even if it is opened twice at once.
+  const user = await User.findOneAndUpdate(
+    {
+      inviteTokenHash: hashToken(token),
+      inviteExpiresAt: { $gt: new Date() },
+      active: { $ne: false },
+    },
+    { $set: { passwordHash }, $unset: { inviteTokenHash: 1, inviteExpiresAt: 1 } },
+    { returnDocument: 'after' },
+  );
+  if (!user) {
+    throw new AppError(
+      400,
+      'INVALID_INVITE',
+      'This link has expired or was already used. Please ask the clinic for a new one',
+    );
+  }
+  return toPublicUser(user as unknown as UserLike);
 }
 
 // The logged-in user's own details (used by GET /auth/me).
