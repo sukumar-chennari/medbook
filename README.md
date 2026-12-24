@@ -5,7 +5,7 @@ A medical appointment and pharmacy platform. Portfolio project: **synthetic data
 Stack: React + TypeScript (Vite), Node.js + Express, MongoDB, Redis + BullMQ, Docker Compose.
 Project plan and rules: [CLAUDE.md](CLAUDE.md). Why things were chosen: [docs/DECISIONS.md](docs/DECISIONS.md).
 
-> Status: **Phase 2 (doctors and booking) API is complete, Phase 3 (web app) has started.** The API has register, login, refresh, logout, role guards, Redis rate limits, doctor search, weekly availability, free slots, booking, cancel, reschedule and appointment history lists, plus the admin part (invite doctors, switch them off, every visit, numbers, an audit log), all documented in Swagger. The web app (React) has login, register, a doctor list with a bookable week calendar, a visits page with cancel and reschedule, a weekly hours page for doctors, admin screens (overview, doctors with invite links, all visits), and light and dark themes. Tests for the web app and the worker come next.
+> Status: **Phases 0 to 3 are complete: the booking API and the web app.** The API has register, login, refresh, logout, role guards, Redis rate limits, doctor search, weekly availability, free slots, booking, cancel, reschedule and appointment history lists, plus the admin part (invite doctors, switch them off, every visit, numbers, an audit log), all documented in Swagger. The web app (React) has login, register, a doctor list with a bookable week calendar, a visits page with cancel and reschedule, a weekly hours page for doctors, admin screens (overview, doctors with invite links, all visits), and light and dark themes. Both have automated tests. Reminders and live updates (the worker) come next.
 
 ## Run locally in 5 minutes
 
@@ -48,7 +48,7 @@ Other commands: `make help` lists them (`logs`, `ps`, `seed`, `slots`, `test`, `
 
 After you change API or worker code, run `make restart`. Automatic reload does not work through Docker Desktop's file sharing on a Mac (decision 033).
 
-`make test` runs all tests inside Docker against the real MongoDB and Redis containers. `npm test` on your own machine uses a temporary MongoDB and skips the tests that need a real Redis.
+`make test` runs the API tests inside Docker against the real MongoDB and Redis containers. `npm test` on your own machine uses a temporary MongoDB and skips the tests that need a real Redis. It also runs the web tests, which need no server at all (`npm run test:watch -w @medbook/web` runs them again on every save).
 
 ### Without Docker (only for lint, type checks, unit tests)
 

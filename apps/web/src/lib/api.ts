@@ -95,12 +95,16 @@ async function toApiError(res: Response): Promise<ApiError> {
 
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const useAuth = options.auth ?? true;
-  let res = await send(path, options, useAuth ? useAuthStore.getState().accessToken : null);
+  const currentToken = () => useAuthStore.getState().accessToken;
+  const token = useAuth ? currentToken() : null;
+  let res = await send(path, options, token);
 
   // The access token lives only 15 minutes. On a 401, quietly get a new one and try once more.
   if (res.status === 401 && useAuth) {
-    if (await refreshSession()) {
-      res = await send(path, options, useAuthStore.getState().accessToken);
+    // While this request was on its way, another one may already have fetched a new token.
+    const alreadyReplaced = currentToken() !== null && currentToken() !== token;
+    if (alreadyReplaced || (await refreshSession())) {
+      res = await send(path, options, currentToken());
     } else {
       useAuthStore.getState().clearSession(); // the guard then sends the user to /login
     }

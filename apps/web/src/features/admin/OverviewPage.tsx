@@ -89,10 +89,10 @@ function Week({ days }: { days: Stats['days'] }) {
       </h2>
       <div className={`${columns} mt-4 pb-2 text-sm text-ink-soft`} aria-hidden="true">
         <span className="col-start-3 flex items-center justify-end gap-1.5">
-          <span className="size-2.5 rounded-xs bg-ink" /> Booked
+          <span className="size-2.5 shrink-0 rounded-xs bg-ink" /> Booked
         </span>
         <span className="flex items-center justify-end gap-1.5">
-          <span className="size-2.5 rounded-xs bg-free-solid" /> Free
+          <span className="size-2.5 shrink-0 rounded-xs bg-free-solid" /> Free
         </span>
       </div>
       <ul className="border-t border-line pt-1">
