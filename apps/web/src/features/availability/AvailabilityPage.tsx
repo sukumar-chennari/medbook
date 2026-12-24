@@ -11,8 +11,10 @@ import {
 } from '../../components/styles';
 import { useAuthStore } from '../../stores/auth';
 import { getAvailability, saveAvailability, type AvailabilityWindow } from './api';
+import { CopyDayPanel } from './CopyDayPanel';
 import {
   clockLabel,
+  copyDay,
   DAYS,
   fingerprint,
   MAX_BLOCKS_PER_DAY,
@@ -67,6 +69,8 @@ function WeekEditor({ doctorId, saved }: { doctorId: string; saved: Availability
   const queryClient = useQueryClient();
   // The draft is a local copy. Nothing reaches the server until Save.
   const [blocks, setBlocks] = useState<Block[]>(() => saved.map(withKey));
+  // The day whose "Copy to other days" row is open. One at a time.
+  const [copying, setCopying] = useState<number | null>(null);
 
   const save = useMutation({
     mutationFn: saveAvailability,
@@ -100,6 +104,12 @@ function WeekEditor({ doctorId, saved }: { doctorId: string; saved: Availability
     ]);
   }
 
+  function closeCopy(day: number) {
+    setCopying(null);
+    // The row is gone, so a keyboard user goes back to the button that opened it.
+    document.getElementById(`copy-${day}`)?.focus();
+  }
+
   // The part of the day the timelines show: 8 am to 8 pm, or wider if someone works outside that.
   const dayStart = Math.min(8 * 60, ...blocks.map((b) => toMinutes(b.startTime)));
   const dayEnd = Math.max(20 * 60, ...blocks.map((b) => toMinutes(b.endTime)));
@@ -125,7 +135,21 @@ function WeekEditor({ doctorId, saved }: { doctorId: string; saved: Availability
               key={day.number}
               className="grid grid-cols-1 gap-x-8 gap-y-3 p-4 sm:p-5 lg:grid-cols-[8rem_1fr_27rem] lg:items-start"
             >
-              <h2 className="font-medium lg:pt-2">{day.name}</h2>
+              <div className="flex items-center justify-between lg:block lg:pt-2">
+                <h2 className="font-medium">{day.name}</h2>
+                {ofDay.length > 0 && (
+                  <button
+                    id={`copy-${day.number}`}
+                    type="button"
+                    className="rounded-sm text-sm text-ink-soft underline decoration-edge underline-offset-4 hover:text-ink hover:decoration-ink max-lg:min-h-10"
+                    aria-label={`Copy ${day.name} to other days`}
+                    aria-expanded={copying === day.number}
+                    onClick={() => setCopying(copying === day.number ? null : day.number)}
+                  >
+                    Copy to other days
+                  </button>
+                )}
+              </div>
               <Timeline blocks={ofDay} from={dayStart} to={dayEnd} />
               <div className="space-y-2 lg:order-last">
                 {ofDay.map((block, index) => {
@@ -182,6 +206,18 @@ function WeekEditor({ doctorId, saved }: { doctorId: string; saved: Availability
                   </button>
                 )}
               </div>
+              {copying === day.number && ofDay.length > 0 && (
+                <CopyDayPanel
+                  from={day}
+                  week={blocks}
+                  disabled={ofDay.some((b) => problemWith(b, blocks) !== null)}
+                  onCopy={(to) => {
+                    setBlocks((all) => copyDay(all, day.number, to, withKey));
+                    closeCopy(day.number);
+                  }}
+                  onClose={() => closeCopy(day.number)}
+                />
+              )}
             </li>
           );
         })}
@@ -217,7 +253,10 @@ function WeekEditor({ doctorId, saved }: { doctorId: string; saved: Availability
               type="button"
               className={inkSecondaryButton}
               disabled={save.isPending}
-              onClick={() => setBlocks(saved.map(withKey))}
+              onClick={() => {
+                setBlocks(saved.map(withKey));
+                setCopying(null);
+              }}
             >
               Undo changes
             </button>
