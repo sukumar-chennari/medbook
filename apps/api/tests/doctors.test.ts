@@ -3,6 +3,7 @@ import request from 'supertest';
 import { createApp } from '../src/app';
 import { defaultRateLimits } from '../src/config/rate-limits';
 import { DoctorProfile } from '../src/models/doctor-profile';
+import { Slot, type SlotStatus } from '../src/models/slot';
 import { User } from '../src/models/user';
 import { testAuthConfig } from './helpers/config';
 import { clearTestDb, DB_START_TIMEOUT_MS, startTestDb, stopTestDb } from './helpers/db';
@@ -29,6 +30,47 @@ async function seedThree() {
   await makeDoctor({ name: 'Meera Nair', speciality: 'Dermatology', consultationFee: 600 });
 }
 
+// A slot starting this many hours from now (negative = in the past).
+async function makeSlot(doctorId: string, hours: number, status: SlotStatus = 'free') {
+  const start = new Date(Date.now() + hours * 3_600_000);
+  await Slot.create({ doctorId, start, end: new Date(start.getTime() + 1_800_000), status });
+  return start.toISOString();
+}
+
+describe('nextFreeAt: when a doctor can next be booked', () => {
+  it('is the earliest free slot in the future, skipping past, booked and blocked ones', async () => {
+    const id = await makeDoctor({ name: 'Anika Rao' });
+    await makeSlot(id, -2);
+    await makeSlot(id, 1, 'booked');
+    await makeSlot(id, 2, 'blocked');
+    await makeSlot(id, 30); // created before the earlier one, so insertion order cannot help
+    const earliest = await makeSlot(id, 5);
+
+    const list = await request(app).get('/doctors');
+    const one = await request(app).get(`/doctors/${id}`);
+
+    expect(list.body.doctors[0].nextFreeAt).toBe(earliest);
+    expect(one.body.doctor.nextFreeAt).toBe(earliest);
+  });
+
+  it('never mixes up doctors, and is null for one with nothing free', async () => {
+    const anika = await makeDoctor({ name: 'Anika Rao' });
+    const meera = await makeDoctor({ name: 'Meera Nair' });
+    const vikram = await makeDoctor({ name: 'Vikram Sethi' });
+    const anikaNext = await makeSlot(anika, 9);
+    const vikramNext = await makeSlot(vikram, 3);
+    await makeSlot(meera, 4, 'booked');
+
+    const res = await request(app).get('/doctors');
+
+    expect(res.body.doctors.map((d: { nextFreeAt: string | null }) => d.nextFreeAt)).toEqual([
+      anikaNext,
+      null,
+      vikramNext,
+    ]);
+  });
+});
+
 describe('GET /doctors', () => {
   it('lists doctors sorted by name, with only public fields, and needs no login', async () => {
     await seedThree();
@@ -43,6 +85,7 @@ describe('GET /doctors', () => {
       'consultationFee',
       'id',
       'name',
+      'nextFreeAt',
       'speciality',
     ]);
     expect(JSON.stringify(res.body)).not.toMatch(/@|passwordHash|email/);
@@ -199,6 +242,7 @@ describe('GET /doctors/:id', () => {
       speciality: 'Cardiology',
       bio: 'Hearts.',
       consultationFee: 500,
+      nextFreeAt: null,
     });
   });
 

@@ -1,11 +1,13 @@
+import type { Types } from 'mongoose';
 import { AppError } from '../lib/errors';
 import { DoctorProfile } from '../models/doctor-profile';
 import type { DoctorSearchInput } from '../schemas/doctors';
+import { nextFreeStarts } from './slot.service';
 
 // The doctor's "id" in our API is the id of their USER account (not of the profile).
 // Slots and appointments will point at the same id, so there is only one kind of doctor id.
 interface ProfileRow {
-  userId: { toString(): string };
+  userId: Types.ObjectId;
   name: string;
   speciality: string;
   bio?: string;
@@ -13,13 +15,15 @@ interface ProfileRow {
 }
 
 // Only fields that are safe and useful to show. Never the doctor's email.
-function toPublicDoctor(row: ProfileRow) {
+function toPublicDoctor(row: ProfileRow, nextFree: Map<string, Date>) {
   return {
     id: row.userId.toString(),
     name: row.name,
     speciality: row.speciality,
     bio: row.bio ?? '',
     consultationFee: row.consultationFee,
+    // When this doctor can next be booked, or null if every slot is taken.
+    nextFreeAt: nextFree.get(row.userId.toString())?.toISOString() ?? null,
   };
 }
 
@@ -48,11 +52,12 @@ export async function searchDoctors({ q, speciality, page, limit }: DoctorSearch
     DoctorProfile.countDocuments(filter),
   ]);
 
-  return { doctors: rows.map(toPublicDoctor), page, limit, total };
+  const nextFree = await nextFreeStarts(rows.map((row) => row.userId));
+  return { doctors: rows.map((row) => toPublicDoctor(row, nextFree)), page, limit, total };
 }
 
 export async function getDoctor(id: string) {
   const row = await DoctorProfile.findOne({ userId: id }).lean();
   if (!row) throw new AppError(404, 'DOCTOR_NOT_FOUND', 'No doctor with this id');
-  return toPublicDoctor(row);
+  return toPublicDoctor(row, await nextFreeStarts([row.userId]));
 }

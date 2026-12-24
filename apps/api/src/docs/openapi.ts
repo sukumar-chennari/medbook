@@ -620,7 +620,7 @@ export function buildOpenApiSpec(): Json {
         },
         Doctor: {
           type: 'object',
-          required: ['id', 'name', 'speciality', 'bio', 'consultationFee'],
+          required: ['id', 'name', 'speciality', 'bio', 'consultationFee', 'nextFreeAt'],
           properties: {
             id: { type: 'string', example: '65f1c0a8e4b0a1b2c3d4e5f6' },
             name: { type: 'string', example: 'Anika Rao' },
@@ -630,6 +630,13 @@ export function buildOpenApiSpec(): Json {
               type: 'integer',
               description: 'In whole rupees',
               example: 800,
+            },
+            nextFreeAt: {
+              type: 'string',
+              format: 'date-time',
+              nullable: true,
+              description: 'Start of the first free slot, or null when nothing is free',
+              example: '2026-12-07T04:30:00.000Z',
             },
           },
         },
