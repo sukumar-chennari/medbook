@@ -47,6 +47,11 @@ export function buildOpenApiSpec(): Json {
           'limit you get **429** with a `Retry-After` header. Trying Swagger "Execute" on login ' +
           'six times in a minute will show it.',
         '',
+        '### Live updates',
+        'Not in the list below, because it is not a request: a Socket.IO connection on the same ' +
+          'address (WebSocket only, `auth: { token }` with the access token). The event `changed` ' +
+          'has no content and means: look at **GET /notifications** again.',
+        '',
         '### Errors',
         'Every error has the same shape: `{ "error": { "code", "message", "details?" } }`. ' +
           'Switch on `code`, not on the message. **401** means "we do not know who you are"; ' +

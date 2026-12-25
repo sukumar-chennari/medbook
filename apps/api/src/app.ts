@@ -10,6 +10,7 @@ import type { Logger } from './lib/logger';
 import type { Mailer } from './lib/mailer';
 import type { RateLimitStore } from './lib/rate-limit-store';
 import type { ReminderPlanner } from './jobs/reminders';
+import type { Doorbell } from './live/doorbell';
 import { errorHandler } from './middleware/error-handler';
 import { rateLimit } from './middleware/rate-limit';
 import { createAdminRouter } from './routes/admin';
@@ -29,6 +30,7 @@ export interface AppDeps {
   rateLimits: RateLimits;
   mailer: Mailer;
   reminders: ReminderPlanner;
+  doorbell: Doorbell;
   // How many proxies (like Nginx) sit between the internet and this app. 0 = none.
   trustProxyHops?: number;
 }
@@ -44,6 +46,7 @@ export function createApp({
   rateLimits,
   mailer,
   reminders,
+  doorbell,
   trustProxyHops = 0,
 }: AppDeps): Express {
   const app = express();
@@ -85,9 +88,9 @@ export function createApp({
   const limiter = (name: keyof RateLimits) =>
     rateLimit({ store: rateLimitStore, name, ...rateLimits[name] });
   app.use('/doctors', createDoctorsRouter(auth, limiter('search')));
-  app.use('/appointments', createAppointmentsRouter(auth, reminders));
+  app.use('/appointments', createAppointmentsRouter(auth, { reminders, doorbell }));
   app.use('/notifications', createNotificationsRouter(auth));
-  app.use('/admin', createAdminRouter(auth, { mailer, webUrl: corsOrigin }));
+  app.use('/admin', createAdminRouter(auth, { mailer, doorbell, webUrl: corsOrigin }));
   app.use(
     '/auth',
     createAuthRouter(auth, {

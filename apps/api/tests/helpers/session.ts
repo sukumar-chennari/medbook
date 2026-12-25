@@ -2,6 +2,7 @@ import pino from 'pino';
 import request from 'supertest';
 import { createApp, type AppDeps } from '../../src/app';
 import { testAuthConfig, unlimitedRateLimits } from './config';
+import { createFakeDoorbell } from './fake-doorbell';
 import { createFakeMailer } from './fake-mailer';
 import { createMemoryStore } from './memory-store';
 
@@ -22,6 +23,7 @@ export function buildApp(overrides: Partial<AppDeps> = {}) {
     rateLimits: unlimitedRateLimits,
     mailer: createFakeMailer(),
     reminders: { plan: async () => undefined },
+    doorbell: createFakeDoorbell(),
     ...overrides,
   });
 }

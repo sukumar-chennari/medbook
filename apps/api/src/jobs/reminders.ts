@@ -3,6 +3,7 @@ import type { Redis } from 'ioredis';
 import { reminderEmail } from '../emails/reminder';
 import type { Logger } from '../lib/logger';
 import type { Mailer } from '../lib/mailer';
+import type { Doorbell } from '../live/doorbell';
 import { createRedis } from '../lib/redis';
 import { Appointment } from '../models/appointment';
 import { User } from '../models/user';
@@ -97,6 +98,7 @@ export function createReminderQueue(
 
 interface SendDeps {
   mailer: Mailer;
+  doorbell: Doorbell;
   webUrl: string;
 }
 
@@ -138,7 +140,7 @@ export function createReminderWorker(
 export async function sendReminder(
   appointmentId: string,
   kind: ReminderKind,
-  { mailer, webUrl }: SendDeps,
+  { mailer, doorbell, webUrl }: SendDeps,
   now: Date = new Date(),
 ): Promise<boolean> {
   const visit = await Appointment.findById(appointmentId).lean();
@@ -157,7 +159,7 @@ export async function sendReminder(
 
   // The bell first, then the email. If the mail server is down this runs again, and the message
   // behind the bell is simply already there.
-  await saveNotification(kind === 'day' ? 'dayBefore' : 'hourBefore', appointmentId);
+  await saveNotification(doorbell, kind === 'day' ? 'dayBefore' : 'hourBefore', appointmentId);
   await mailer.send(reminderEmail({ patient, doctor, start: visit.start, webUrl, now }));
   return true;
 }

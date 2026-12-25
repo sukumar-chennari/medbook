@@ -2,6 +2,7 @@ import { Router, type Request } from 'express';
 import { audit } from '../lib/audit';
 import { inviteEmail } from '../emails/invite';
 import type { Mailer } from '../lib/mailer';
+import type { Doorbell } from '../live/doorbell';
 import { authenticate } from '../middleware/authenticate';
 import { requireRole } from '../middleware/require-role';
 import {
@@ -28,7 +29,7 @@ import type { AuthConfig } from '../services/token.service';
 // Everything the clinic's admin does. Each change writes one line in the audit log.
 export function createAdminRouter(
   auth: AuthConfig,
-  { mailer, webUrl }: { mailer: Mailer; webUrl: string },
+  { mailer, doorbell, webUrl }: { mailer: Mailer; doorbell: Doorbell; webUrl: string },
 ): Router {
   const router = Router();
 
@@ -115,7 +116,7 @@ export function createAdminRouter(
     const appointment = await cancelAsAdmin(req.user!.id, id);
     await Promise.all([
       audit(req, req.user!.id, 'appointment.cancel', id),
-      notify(req.log, 'cancelledByClinic', id), // tells the patient and the doctor
+      notify({ log: req.log, doorbell }, 'cancelledByClinic', id), // tells the patient and the doctor
     ]);
     res.json({ appointment });
   });

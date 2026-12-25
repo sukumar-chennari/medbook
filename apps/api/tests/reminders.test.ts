@@ -7,6 +7,7 @@ import { User } from '../src/models/user';
 import { client, HOUR, makeFreeSlot, makePatient, makeVisit, tokenFor } from './helpers/admin';
 import { clearTestDb, DB_START_TIMEOUT_MS, startTestDb, stopTestDb } from './helpers/db';
 import { makeDoctor } from './helpers/doctors';
+import { createFakeDoorbell } from './helpers/fake-doorbell';
 import { createFakeMailer } from './helpers/fake-mailer';
 import { buildApp } from './helpers/session';
 
@@ -78,7 +79,7 @@ describe('planning reminders', () => {
 
 describe('sendReminder', () => {
   const mailer = createFakeMailer();
-  const deps = { mailer, webUrl: 'http://localhost:5173' };
+  const deps = { mailer, doorbell: createFakeDoorbell(), webUrl: 'http://localhost:5173' };
   beforeEach(() => {
     mailer.sent = [];
     mailer.down = false;
