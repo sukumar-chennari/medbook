@@ -14,6 +14,8 @@ export const API = 'http://localhost:4000';
 // and tests/setup.ts then fails the test.
 export const unanswered: string[] = [];
 export const server = setupServer(
+  // The one exception: the bell is on every page, so without other orders it is empty.
+  http.get(`${API}/notifications`, () => HttpResponse.json({ unread: 0, notifications: [] })),
   http.all('*', ({ request }) => {
     unanswered.push(`${request.method} ${request.url}`);
     return HttpResponse.error();

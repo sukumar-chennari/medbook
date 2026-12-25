@@ -452,7 +452,7 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **Filters of the visits page live in the address** (`/admin/visits?day=...&doctor=...`). So the overview can link to one day, and Back and reload keep the filters.
 - **After any admin change, all admin data is asked again.** One switch can change the list, the visits and the overview. Working out exactly which would save a few small requests and is easy to get wrong.
 - **Opening "Doctors" goes to the first doctor's own address.** Showing "whoever is first in the list" went wrong: switch a doctor on while looking at "Switched off", and they left the list and the screen at once.
-- **The screen is honest about what does not exist yet:** after cancelling a visit it says that nobody gets a message. That changes with the notifications in Phase 4.
+- **The screen is honest about what does not exist yet:** after cancelling a visit it says that nobody gets a message. (Since decision 073 both do get one.)
 
 ## 067. The invite link in the browser
 
@@ -507,3 +507,23 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **A trap we avoided:** BullMQ has a "fail fast" option, but if Redis is down when the API starts, that queue stays broken after Redis is back. We look at the connection ourselves instead, and tried it: Redis off, back on, frozen and restarted.
 - **The email says who and when, never why.** No reason and no speciality, and the subject does not name the doctor, because it shows on a locked phone.
 - **Known gap:** reminders that could not be planned while Redis was down stay missing. The nightly job (step 4d) will add them.
+
+## 073. Messages behind the bell
+
+- **Chose:** a collection `notifications`, one document per person and message. It holds only ids: who it is for, what happened, which visit, and when it was read. The names and times are looked up when somebody opens the panel, so nothing private is copied and nothing can be out of date.
+- **You only hear what somebody else did.** The doctor hears when a patient books, moves or cancels. The patient hears when the doctor or the clinic cancels, and before a visit. Nobody gets a message about their own click, and no message is for an admin, so admins have no bell.
+- **The API sends what happened, not a sentence.** The web app writes the words at the moment of reading. A reminder made yesterday said "tomorrow", and today it has to say "today". It also leaves room for another language later.
+- **A reminder goes away when it is not true any more:** the visit started or was cancelled, or the "one hour" message is there too.
+- **A message cannot be there twice.** A unique index on person + visit + kind makes the database refuse a second copy, even if a reminder job runs again after a crash. This is the difference from an email (decision 072), which cannot be taken back.
+- **In a reminder job, the bell comes first and the email second.** So the message is there even when the mail server is down.
+- **A cancelled visit stays cancelled, even if its message cannot be saved.** The answer is still "done", and the log gets the ids. Same rule as for reminders and the audit log.
+- **MongoDB deletes messages after 90 days by itself** (a TTL index). No clean-up job to write, and personal data is not kept longer than needed.
+- **Rejected:** working the messages out from the list of visits each time. It needs no new collection, but there is no place to remember "read", and a moved visit would look like one cancelled and one new visit.
+
+## 074. The bell in the browser
+
+- **The browser asks every minute,** and only while the tab is in view. Simple, and good enough until live updates come in step 4c. It stays useful after that, for the moments when the live connection is broken.
+- **Opening the panel marks the messages as read,** by their ids. "Mark all as read" would be shorter, but it would also swallow a message that arrived a second ago and was never on the screen.
+- **What was new keeps its dot until the panel closes.** Otherwise everything would look old in the moment you look at it.
+- **The number goes away before the server has answered.** If saving failed, it comes back. The number is counted from the same list the panel shows, so the two can never disagree.
+- **Found by looking, not by a test:** the panel opened where it was scrolled to last time, so a new message could be hidden above. It now opens at the top, and a test checks that.

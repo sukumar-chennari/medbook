@@ -123,9 +123,7 @@ export function VisitsPage() {
             Cancelled: {justCancelled.patient.name} with {doctorName(justCancelled.doctor.name)},{' '}
             {longDayOf(clinicDateOf(justCancelled.start))} at {formatTime(justCancelled.start)}.
           </span>{' '}
-          <span className="text-ink-soft">
-            The patient and the doctor see it when they log in. Nobody gets a message yet.
-          </span>
+          <span className="text-ink-soft">The patient and the doctor both get a notification.</span>
         </p>
       )}
 

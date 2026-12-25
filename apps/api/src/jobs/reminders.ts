@@ -6,6 +6,7 @@ import type { Mailer } from '../lib/mailer';
 import { createRedis } from '../lib/redis';
 import { Appointment } from '../models/appointment';
 import { User } from '../models/user';
+import { saveNotification } from '../services/notification.service';
 
 // REMINDERS, in three parts:
 //
@@ -154,6 +155,9 @@ export async function sendReminder(
   ]);
   if (!patient || !doctor) return false;
 
+  // The bell first, then the email. If the mail server is down this runs again, and the message
+  // behind the bell is simply already there.
+  await saveNotification(kind === 'day' ? 'dayBefore' : 'hourBefore', appointmentId);
   await mailer.send(reminderEmail({ patient, doctor, start: visit.start, webUrl, now }));
   return true;
 }

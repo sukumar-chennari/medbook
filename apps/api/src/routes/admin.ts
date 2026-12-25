@@ -22,6 +22,7 @@ import {
   updateDoctor,
 } from '../services/admin.service';
 import { cancelAsAdmin, listAllAppointments } from '../services/appointment.service';
+import { notify } from '../services/notification.service';
 import type { AuthConfig } from '../services/token.service';
 
 // Everything the clinic's admin does. Each change writes one line in the audit log.
@@ -112,7 +113,10 @@ export function createAdminRouter(
   router.post('/appointments/:id/cancel', async (req, res) => {
     const { id } = appointmentIdSchema.parse(req.params);
     const appointment = await cancelAsAdmin(req.user!.id, id);
-    await audit(req, req.user!.id, 'appointment.cancel', id);
+    await Promise.all([
+      audit(req, req.user!.id, 'appointment.cancel', id),
+      notify(req.log, 'cancelledByClinic', id), // tells the patient and the doctor
+    ]);
     res.json({ appointment });
   });
 

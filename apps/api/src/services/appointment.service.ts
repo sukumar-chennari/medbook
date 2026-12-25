@@ -309,12 +309,12 @@ async function findPage(
 }
 
 // The names for one page, in one extra query (not one per row). Never an email.
-async function doctorsOf(rows: AppointmentRow[]) {
+export async function doctorsOf(rows: Pick<AppointmentRow, 'doctorId'>[]) {
   const profiles = await DoctorProfile.find({ userId: { $in: rows.map((r) => r.doctorId) } })
     .select('userId name speciality')
     .lean();
   const byId = new Map(profiles.map((p) => [p.userId.toString(), p]));
-  return (row: AppointmentRow) => {
+  return (row: Pick<AppointmentRow, 'doctorId'>) => {
     const id = row.doctorId.toString();
     const profile = byId.get(id);
     return {
@@ -325,12 +325,12 @@ async function doctorsOf(rows: AppointmentRow[]) {
   };
 }
 
-async function patientsOf(rows: AppointmentRow[]) {
+export async function patientsOf(rows: Pick<AppointmentRow, 'patientId'>[]) {
   const users = await User.find({ _id: { $in: rows.map((r) => r.patientId) } })
     .select('name')
     .lean();
   const byId = new Map(users.map((u) => [u._id.toString(), u.name]));
-  return (row: AppointmentRow) => {
+  return (row: Pick<AppointmentRow, 'patientId'>) => {
     const id = row.patientId.toString();
     return { id, name: byId.get(id) ?? 'Unknown patient' };
   };

@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router';
 import { logout } from '../features/auth/api';
+import { Bell } from '../features/notifications/Bell';
 import { useAuthStore, type Role } from '../stores/auth';
 import { AccountMenu } from './AccountMenu';
 import { Icon, type IconName } from './Icon';
@@ -73,7 +74,9 @@ export function Layout() {
             </Link>
           ))}
         </nav>
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-1 sm:gap-2">
+          {/* No message is ever for an admin, so they have no bell. */}
+          {user && user.role !== 'admin' && <Bell user={user} />}
           {user && <AccountMenu user={user} onLogout={() => void onLogout()} />}
         </div>
       </header>

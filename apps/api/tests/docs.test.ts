@@ -6,6 +6,7 @@ import { createAdminRouter } from '../src/routes/admin';
 import { createAppointmentsRouter } from '../src/routes/appointments';
 import { createAuthRouter } from '../src/routes/auth';
 import { createDoctorsRouter } from '../src/routes/doctors';
+import { createNotificationsRouter } from '../src/routes/notifications';
 import { healthRouter } from '../src/routes/health';
 import { testAuthConfig } from './helpers/config';
 import { createFakeMailer } from './helpers/fake-mailer';
@@ -52,6 +53,7 @@ describe('OpenAPI spec', () => {
       ...routesOf(createAuthRouter(testAuthConfig), '/auth'),
       ...routesOf(createDoctorsRouter(testAuthConfig), '/doctors'),
       ...routesOf(createAppointmentsRouter(testAuthConfig, reminders), '/appointments'),
+      ...routesOf(createNotificationsRouter(testAuthConfig), '/notifications'),
       ...routesOf(createAdminRouter(testAuthConfig, { mailer, webUrl: '' }), '/admin'),
     ].sort();
 
