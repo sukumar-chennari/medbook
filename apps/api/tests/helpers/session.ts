@@ -1,7 +1,9 @@
 import pino from 'pino';
 import request from 'supertest';
-import { createApp } from '../../src/app';
-import { testAuthConfig, testRateLimitDeps } from './config';
+import { createApp, type AppDeps } from '../../src/app';
+import { testAuthConfig, unlimitedRateLimits } from './config';
+import { createFakeMailer } from './fake-mailer';
+import { createMemoryStore } from './memory-store';
 
 export const account = {
   name: 'Asha Patient',
@@ -9,13 +11,18 @@ export const account = {
   password: 'correct-horse-battery',
 };
 
-export function buildApp() {
+// The whole app with pretend helpers around it. A test replaces only the part it is about.
+export function buildApp(overrides: Partial<AppDeps> = {}) {
   return createApp({
     logger: pino({ level: 'silent' }),
     corsOrigin: 'http://localhost:5173',
     healthChecks: {},
     auth: testAuthConfig,
-    ...testRateLimitDeps(),
+    rateLimitStore: createMemoryStore(),
+    rateLimits: unlimitedRateLimits,
+    mailer: createFakeMailer(),
+    reminders: { plan: async () => undefined },
+    ...overrides,
   });
 }
 

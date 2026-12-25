@@ -1,23 +1,12 @@
 import { createHash } from 'node:crypto';
 import argon2 from 'argon2';
 import jwt from 'jsonwebtoken';
-import pino from 'pino';
 import request from 'supertest';
-import { createApp } from '../src/app';
 import { RefreshToken } from '../src/models/refresh-token';
 import { User } from '../src/models/user';
-import { testAuthConfig, testRateLimitDeps } from './helpers/config';
+import { testAuthConfig } from './helpers/config';
 import { clearTestDb, DB_START_TIMEOUT_MS, startTestDb, stopTestDb } from './helpers/db';
-
-function buildApp(secureCookies = false) {
-  return createApp({
-    logger: pino({ level: 'silent' }),
-    corsOrigin: 'http://localhost:5173',
-    healthChecks: {},
-    auth: { ...testAuthConfig, secureCookies },
-    ...testRateLimitDeps(),
-  });
-}
+import { buildApp } from './helpers/session';
 
 const app = buildApp();
 
@@ -86,7 +75,7 @@ describe('POST /auth/login', () => {
   });
 
   it('marks the cookie Secure when secureCookies is on (production)', async () => {
-    const res = await request(buildApp(true))
+    const res = await request(buildApp({ auth: { ...testAuthConfig, secureCookies: true } }))
       .post('/auth/login')
       .send({ email: account.email, password: account.password });
 

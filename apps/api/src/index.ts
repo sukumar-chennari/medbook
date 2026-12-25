@@ -1,7 +1,9 @@
 import { createApp } from './app';
 import { loadEnv } from './config/env';
 import { defaultRateLimits } from './config/rate-limits';
+import { createReminderQueue } from './jobs/reminders';
 import { createLogger } from './lib/logger';
+import { createMailer } from './lib/mailer';
 import { connectMongo, disconnectMongo, pingMongo } from './lib/mongo';
 import { RedisRateLimitStore } from './lib/rate-limit-store';
 import { createRedis, pingRedis } from './lib/redis';
@@ -19,6 +21,9 @@ async function main(): Promise<void> {
   // queue the call fails at once and the limiter fails open immediately.
   const limiterRedis = createRedis(env.REDIS_URL, logger, { enableOfflineQueue: false });
 
+  // The API only plans reminders. Sending them is the job of src/worker.ts.
+  const reminders = createReminderQueue(env.REDIS_URL, logger);
+
   const app = createApp({
     logger,
     corsOrigin: env.CORS_ORIGIN,
@@ -31,6 +36,8 @@ async function main(): Promise<void> {
     },
     rateLimitStore: new RedisRateLimitStore(limiterRedis),
     rateLimits: defaultRateLimits,
+    mailer: createMailer(env.SMTP_URL, env.MAIL_FROM),
+    reminders,
     trustProxyHops: env.TRUST_PROXY_HOPS,
   });
 
@@ -41,7 +48,12 @@ async function main(): Promise<void> {
   const shutdown = (signal: string) => {
     logger.info({ signal }, 'shutting down');
     server.close(async () => {
-      await Promise.allSettled([disconnectMongo(), redis.quit(), limiterRedis.quit()]);
+      await Promise.allSettled([
+        reminders.close(),
+        disconnectMongo(),
+        redis.quit(),
+        limiterRedis.quit(),
+      ]);
       process.exit(0);
     });
     setTimeout(() => process.exit(1), 10_000).unref(); // safety net

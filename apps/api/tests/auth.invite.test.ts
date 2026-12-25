@@ -1,14 +1,10 @@
-import pino from 'pino';
 import request from 'supertest';
-import { createApp } from '../src/app';
 import { defaultRateLimits } from '../src/config/rate-limits';
 import { DoctorProfile } from '../src/models/doctor-profile';
 import { Slot } from '../src/models/slot';
 import { User } from '../src/models/user';
 import { client, makePatient, tokenFor } from './helpers/admin';
-import { testAuthConfig } from './helpers/config';
 import { clearTestDb, DB_START_TIMEOUT_MS, startTestDb, stopTestDb } from './helpers/db';
-import { createMemoryStore } from './helpers/memory-store';
 import { buildApp, tokenFrom, withCookie } from './helpers/session';
 
 const app = buildApp();
@@ -116,14 +112,7 @@ describe('POST /auth/accept-invite', () => {
   });
 
   it('is rate limited: the 6th try within a minute gets 429', async () => {
-    const limited = createApp({
-      logger: pino({ level: 'silent' }),
-      corsOrigin: 'http://localhost:5173',
-      healthChecks: {},
-      auth: testAuthConfig,
-      rateLimitStore: createMemoryStore(),
-      rateLimits: defaultRateLimits,
-    });
+    const limited = buildApp({ rateLimits: defaultRateLimits });
     const attempt = () =>
       request(limited).post('/auth/accept-invite').send({ token: 'guess', password });
 

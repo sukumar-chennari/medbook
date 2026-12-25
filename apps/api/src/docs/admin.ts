@@ -86,10 +86,11 @@ export const adminPaths: Json = {
       ...admin,
       summary: 'Add a doctor and get their invite link',
       description:
-        'Creates the account **without a password**. The answer holds `invite.token`, shown this ' +
-        'one time only: the database keeps just a hash. Give the doctor the link ' +
-        '`<web app>/invite#<token>`; they choose their own password with it. Until then the ' +
-        'doctor is `invited` and patients do not see them.',
+        'Creates the account **without a password** and emails the doctor a link to choose one. ' +
+        '`invite.emailed` says whether the email went out. If it did not, give them the link ' +
+        '`<web app>/invite#<token>` yourself: `invite.token` is shown this one time only, the ' +
+        'database keeps just a hash. Until the doctor has a password they are `invited`, and ' +
+        'patients do not see them.',
       requestBody: { required: true, ...jsonBody(ref('CreateDoctorRequest')) },
       responses: {
         '201': { description: 'Created', ...jsonBody(ref('InviteResponse')) },
@@ -134,8 +135,9 @@ export const adminPaths: Json = {
       ...admin,
       summary: 'Make a new invite link',
       description:
-        'For a doctor who lost the link or was too late. The old link stops working. Not possible ' +
-        'once the doctor has a password, so it can never be used to take over an account.',
+        'For a doctor who lost the link or was too late. It is emailed like the first one, and the ' +
+        'old link stops working. Not possible once the doctor has a password, so it can never be ' +
+        'used to take over an account.',
       parameters: [doctorId],
       responses: {
         '200': { description: 'The new link', ...jsonBody(ref('InviteResponse')) },
@@ -322,10 +324,15 @@ export const adminSchemas: Json = {
       doctor: ref('AdminDoctor'),
       invite: {
         type: 'object',
-        required: ['token', 'expiresAt'],
+        required: ['token', 'expiresAt', 'emailed'],
         properties: {
           token: { type: 'string', description: 'Shown once. Put it after /invite# in the link' },
           expiresAt: { type: 'string', format: 'date-time' },
+          emailed: {
+            type: 'boolean',
+            description:
+              'true = the mail server accepted the email. false = send the link yourself',
+          },
         },
       },
     },

@@ -1,18 +1,16 @@
 import argon2 from 'argon2';
-import pino from 'pino';
 import request from 'supertest';
-import { createApp } from '../src/app';
 import { defaultRateLimits } from '../src/config/rate-limits';
 import { RefreshToken } from '../src/models/refresh-token';
 import { User } from '../src/models/user';
-import { testAuthConfig } from './helpers/config';
 import { clearTestDb, DB_START_TIMEOUT_MS, startTestDb, stopTestDb } from './helpers/db';
 import { createMemoryStore, type MemoryStore } from './helpers/memory-store';
+import { buildApp } from './helpers/session';
 import { account } from './helpers/session';
 
 // Unlike the other auth tests, this app uses the REAL limits from config/rate-limits.ts.
 let store: MemoryStore;
-let app: ReturnType<typeof createApp>;
+let app: ReturnType<typeof buildApp>;
 
 beforeAll(async () => {
   await startTestDb();
@@ -22,14 +20,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   store = createMemoryStore();
-  app = createApp({
-    logger: pino({ level: 'silent' }),
-    corsOrigin: 'http://localhost:5173',
-    healthChecks: {},
-    auth: testAuthConfig,
-    rateLimitStore: store,
-    rateLimits: defaultRateLimits,
-  });
+  app = buildApp({ rateLimitStore: store, rateLimits: defaultRateLimits });
 });
 
 afterEach(async () => {

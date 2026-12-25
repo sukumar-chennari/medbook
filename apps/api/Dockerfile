@@ -30,4 +30,5 @@ RUN npm ci --workspace apps/api --omit=dev && npm cache clean --force
 COPY --from=build /repo/apps/api/dist apps/api/dist
 USER node
 WORKDIR /repo/apps/api
+# The worker runs from this same image with another command: node dist/worker.js
 CMD ["node", "dist/index.js"]

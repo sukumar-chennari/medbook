@@ -5,7 +5,7 @@ A medical appointment and pharmacy platform. Portfolio project: **synthetic data
 Stack: React + TypeScript (Vite), Node.js + Express, MongoDB, Redis + BullMQ, Docker Compose.
 Project plan and rules: [CLAUDE.md](CLAUDE.md). Why things were chosen: [docs/DECISIONS.md](docs/DECISIONS.md).
 
-> Status: **Phases 0 to 3 are complete: the booking API and the web app.** The API has register, login, refresh, logout, role guards, Redis rate limits, doctor search, weekly availability, free slots, booking, cancel, reschedule and appointment history lists, plus the admin part (invite doctors, switch them off, every visit, numbers, an audit log), all documented in Swagger. The web app (React) has login, register, a doctor list with a bookable week calendar, a visits page with cancel and reschedule, a weekly hours page for doctors, admin screens (overview, doctors with invite links, all visits), and light and dark themes. Both have automated tests. Reminders and live updates (the worker) come next.
+> Status: **Phases 0 to 3 are complete (the booking API and the web app), and Phase 4 has started.** The API has register, login, refresh, logout, role guards, Redis rate limits, doctor search, weekly availability, free slots, booking, cancel, reschedule and appointment history lists, plus the admin part (invite doctors, switch them off, every visit, numbers, an audit log), all documented in Swagger. The web app (React) has login, register, a doctor list with a bookable week calendar, a visits page with cancel and reschedule, a weekly hours page for doctors, admin screens (overview, doctors with invite links, all visits), and light and dark themes. Both have automated tests. New in Phase 4: patients get a reminder email one day and one hour before a visit, and new doctors get their invite link by email. Notifications in the app and live updates come next.
 
 ## Run locally in 5 minutes
 
@@ -24,6 +24,7 @@ Then open:
 - Web: http://localhost:5173
 - API health: http://localhost:4000/health (expect `"status": "ok"`)
 - API docs (Swagger): http://localhost:4000/docs/ (how it works: [docs/SWAGGER_GUIDE.md](docs/SWAGGER_GUIDE.md))
+- Mailbox: http://localhost:8025 (every email the app sends lands here, and nowhere else)
 - Mongo browser: http://localhost:8081 (login from `.env`)
 
 ### Fake data to play with
@@ -62,8 +63,7 @@ npm run lint && npm run typecheck && npm test
 ## Layout
 
 ```
-apps/api      Express API (the only thing that talks to Mongo and Redis)
-apps/worker   BullMQ worker (reminders and emails, from Phase 4)
+apps/api      Express API and the worker that sends reminders (nothing else talks to Mongo and Redis)
 apps/web      React app
 infra/        docker-compose files
 docs/         decision log

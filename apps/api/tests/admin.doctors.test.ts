@@ -17,9 +17,11 @@ import {
 } from './helpers/admin';
 import { clearTestDb, DB_START_TIMEOUT_MS, startTestDb, stopTestDb } from './helpers/db';
 import { makeDoctor } from './helpers/doctors';
+import { createFakeMailer } from './helpers/fake-mailer';
 import { buildApp } from './helpers/session';
 
-const app = buildApp();
+const mailer = createFakeMailer();
+const app = buildApp({ mailer });
 const admin = client(app);
 
 beforeAll(async () => {
@@ -29,6 +31,8 @@ beforeAll(async () => {
 
 afterEach(async () => {
   jest.restoreAllMocks();
+  mailer.sent = [];
+  mailer.down = false;
   await clearTestDb();
 });
 afterAll(stopTestDb);
@@ -93,6 +97,30 @@ describe('POST /admin/doctors', () => {
     expect(JSON.stringify(user)).not.toContain(res.body.invite.token);
     const later = await admin('get', `/admin/doctors/${res.body.doctor.id}`);
     expect(JSON.stringify(later.body)).not.toMatch(/token|hash/i);
+  });
+
+  it('emails the link to the doctor, and a new link replaces it', async () => {
+    const { body } = await admin('post', '/admin/doctors', newDoctor);
+    const again = await admin('post', `/admin/doctors/${body.doctor.id}/invite`);
+
+    expect([body.invite.emailed, again.body.invite.emailed]).toEqual([true, true]);
+    expect(mailer.sent.map((email) => email.to.address)).toEqual([
+      newDoctor.email,
+      newDoctor.email,
+    ]);
+    expect(mailer.sent[0].text).toContain(`http://localhost:5173/invite#${body.invite.token}`);
+    expect(mailer.sent[1].text).toContain(`/invite#${again.body.invite.token}`);
+    expect(mailer.sent[1].text).not.toContain(body.invite.token);
+  });
+
+  it('still adds the doctor when the mail server is down, and says so', async () => {
+    mailer.down = true;
+
+    const res = await admin('post', '/admin/doctors', newDoctor);
+
+    expect(res.status).toBe(201);
+    expect(res.body.invite).toMatchObject({ emailed: false, token: expect.any(String) });
+    expect(await User.countDocuments({ email: newDoctor.email })).toBe(1);
   });
 
   it('keeps an invited doctor out of the public search', async () => {

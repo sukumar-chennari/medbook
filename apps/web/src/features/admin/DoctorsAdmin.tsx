@@ -135,8 +135,7 @@ export function NewDoctor() {
       <BackToDoctors />
       <h1 className="title text-2xl sm:text-3xl">Add a doctor</h1>
       <p className="mt-2 text-ink-soft">
-        You get a link to send them. They choose their own password with it, and then their working
-        hours.
+        We email them a link. They choose their own password with it, and then their working hours.
       </p>
       <DoctorForm
         onSave={async (values) => {
