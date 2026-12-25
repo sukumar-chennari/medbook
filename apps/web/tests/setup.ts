@@ -3,6 +3,9 @@ import { cleanup, configure } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from 'vitest';
 import { useAuthStore } from '../src/stores/auth';
 import { NOW, server, unanswered } from './helpers/fake-api';
+import { sockets } from './helpers/fake-socket';
+
+vi.mock('socket.io-client', () => import('./helpers/fake-socket'));
 
 // Runs before every test file: what all tests need, and a clean start for each one.
 
@@ -70,6 +73,7 @@ afterEach(async () => {
     await Promise.allSettled(onTheWay);
     await new Promise((done) => setTimeout(done)); // one answer may start another request
   } while (onTheWay.size > 0);
+  sockets.length = 0;
   server.resetHandlers(); // forget the answers this test prepared
   useAuthStore.setState({ status: 'loading', user: null, accessToken: null });
   vi.useRealTimers();

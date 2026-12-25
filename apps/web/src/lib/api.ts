@@ -1,6 +1,6 @@
 import { useAuthStore, type User } from '../stores/auth';
 
-const BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:4000';
+export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:4000';
 
 // Every error from our API looks like { error: { code, message, details? } }.
 // This class carries those parts so screens can react to the code (for example EMAIL_TAKEN).
@@ -43,7 +43,7 @@ export function refreshSession(): Promise<boolean> {
 
 async function doRefresh(): Promise<boolean> {
   try {
-    const res = await fetch(`${BASE_URL}/auth/refresh`, {
+    const res = await fetch(`${API_URL}/auth/refresh`, {
       method: 'POST',
       credentials: 'include', // send the httpOnly refresh cookie
     });
@@ -69,7 +69,7 @@ async function send(path: string, { method = 'GET', body }: RequestOptions, toke
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
-  return fetch(`${BASE_URL}${path}`, {
+  return fetch(`${API_URL}${path}`, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
