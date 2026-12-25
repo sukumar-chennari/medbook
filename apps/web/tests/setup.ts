@@ -24,7 +24,7 @@ beforeAll(() => {
     return answer;
   };
 
-  // Two things jsdom does not have. The pretend screen is 1280 pixels (80rem) wide.
+  // Three things jsdom does not have. The pretend screen is 1280 pixels (80rem) wide.
   window.scrollTo = () => undefined;
   window.matchMedia = (query) =>
     ({
@@ -32,7 +32,30 @@ beforeAll(() => {
       addEventListener: () => undefined,
       removeEventListener: () => undefined,
     }) as unknown as MediaQueryList;
+  addPopovers();
 });
+
+// A small copy of the browser's popover: a button opens and closes its panel, and the panel says so
+// with a "toggle" event. (jsdom does hide a closed panel, but it has no way to open one.)
+function addPopovers() {
+  const open = new WeakSet<Element>();
+  const toggle = (panel: HTMLElement, show: boolean) => {
+    if (open.has(panel) === show) return;
+    if (show) open.add(panel);
+    else open.delete(panel);
+    panel.style.display = show ? 'block' : '';
+    const newState = show ? 'open' : 'closed';
+    panel.dispatchEvent(Object.assign(new Event('toggle'), { newState }));
+  };
+  HTMLElement.prototype.hidePopover = function () {
+    toggle(this, false);
+  };
+  document.addEventListener('click', ({ target }) => {
+    const button = (target as Element).closest('[popovertarget]');
+    const panel = button && document.getElementById(button.getAttribute('popovertarget')!);
+    if (panel) toggle(panel, !open.has(panel));
+  });
+}
 
 beforeEach(() => {
   // "Today" is always the same Thursday, so the tests give the same result on any day.

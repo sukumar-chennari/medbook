@@ -14,6 +14,8 @@
   --color-mist: light-dark(#f4f5f6, #1a1e23); /* hover, selected rows, quiet areas */
   --color-line: light-dark(#e6e8eb, #272c33); /* thin dividers */
   --color-edge: light-dark(#c9ced5, #444c57); /* outline of things you can type in or press */
+  /* Outline of a panel that floats above the page: stronger in the dark, where a shadow is invisible. */
+  --color-rim: light-dark(#e6e8eb, #444c57);
   --color-ink: light-dark(#0d0f12, #eef1f4);
   --color-ink-soft: light-dark(#5c6470, #9ca5b1);
   --color-free: light-dark(#075c42, #86dfbd);

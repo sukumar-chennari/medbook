@@ -24,7 +24,7 @@ export function AccountMenu({ user, onLogout }: { user: User; onLogout: () => vo
       <div
         id={menuId}
         popover="auto"
-        className="fixed inset-auto top-16 right-3 m-0 w-72 rounded-2xl border border-line bg-page p-2 text-ink shadow-xl sm:right-5"
+        className="fixed inset-auto top-16 right-3 m-0 w-72 rounded-2xl border border-rim bg-page p-2 text-ink shadow-xl sm:right-5"
       >
         <div className="px-3 pt-2 pb-3">
           <p className="font-medium">{name}</p>
