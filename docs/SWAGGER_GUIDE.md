@@ -47,6 +47,7 @@ Fake data only. Never type a real password here.
 ```
 apps/api/src/
   docs/openapi.ts        <- THE SPEC. Paths, responses, descriptions. Edit this when you add an endpoint.
+  docs/admin.ts          <- The /admin part of it, and docs/notifications.ts the /notifications part.
   schemas/auth.ts        <- Zod rules for request bodies. The spec copies the rules from here.
   app.ts                 <- Mounts /openapi.json and /docs (look for "API documentation").
 apps/api/tests/

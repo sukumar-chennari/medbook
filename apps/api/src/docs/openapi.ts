@@ -4,6 +4,7 @@ import { bookAppointmentSchema, rescheduleSchema } from '../schemas/appointments
 import { acceptInviteSchema, loginSchema, registerSchema } from '../schemas/auth';
 import { availabilitySchema } from '../schemas/slots';
 import { adminPaths, adminSchemas } from './admin';
+import { notificationPaths, notificationSchemas } from './notifications';
 import {
   errorResponse,
   fromZod,
@@ -57,6 +58,7 @@ export function buildOpenApiSpec(): Json {
       { name: 'Health', description: 'Is the service and its dependencies up?' },
       { name: 'Doctors', description: 'Find doctors (public)' },
       { name: 'Appointments', description: 'Book, cancel, reschedule and list appointments' },
+      { name: 'Notifications', description: 'The messages behind the bell' },
       { name: 'Auth', description: 'Register, log in, refresh, log out, who am I' },
       { name: 'Admin', description: 'Manage doctors, see every visit, numbers (admins only)' },
     ],
@@ -541,6 +543,7 @@ export function buildOpenApiSpec(): Json {
           },
         },
       },
+      ...notificationPaths,
       ...adminPaths,
     },
     components: {
@@ -556,6 +559,7 @@ export function buildOpenApiSpec(): Json {
         RegisterRequest: fromZod(registerSchema),
         LoginRequest: fromZod(loginSchema),
         AcceptInviteRequest: fromZod(acceptInviteSchema),
+        ...notificationSchemas,
         ...adminSchemas,
         User: {
           type: 'object',

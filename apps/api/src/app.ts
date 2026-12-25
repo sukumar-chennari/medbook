@@ -17,6 +17,7 @@ import { createAppointmentsRouter } from './routes/appointments';
 import { createAuthRouter } from './routes/auth';
 import { createDoctorsRouter } from './routes/doctors';
 import { healthRouter, type HealthChecks } from './routes/health';
+import { createNotificationsRouter } from './routes/notifications';
 import type { AuthConfig } from './services/token.service';
 
 export interface AppDeps {
@@ -85,6 +86,7 @@ export function createApp({
     rateLimit({ store: rateLimitStore, name, ...rateLimits[name] });
   app.use('/doctors', createDoctorsRouter(auth, limiter('search')));
   app.use('/appointments', createAppointmentsRouter(auth, reminders));
+  app.use('/notifications', createNotificationsRouter(auth));
   app.use('/admin', createAdminRouter(auth, { mailer, webUrl: corsOrigin }));
   app.use(
     '/auth',

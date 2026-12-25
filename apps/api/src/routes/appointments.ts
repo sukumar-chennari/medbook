@@ -14,6 +14,7 @@ import {
   listAppointments,
   rescheduleAppointment,
 } from '../services/appointment.service';
+import { notify } from '../services/notification.service';
 import type { AuthConfig } from '../services/token.service';
 
 // Everything here needs a login.
@@ -35,7 +36,10 @@ export function createAppointmentsRouter(auth: AuthConfig, reminders: ReminderPl
   router.post('/', authenticate(auth), requireRole('patient'), async (req, res) => {
     const { slotId, reason } = bookAppointmentSchema.parse(req.body);
     const appointment = await bookAppointment(req.user!.id, slotId, reason);
-    await reminders.plan(appointment);
+    await Promise.all([
+      reminders.plan(appointment),
+      notify(req.log, 'booked', appointment.id), // tells the doctor
+    ]);
     res.status(201).json({ appointment });
   });
 
@@ -49,7 +53,11 @@ export function createAppointmentsRouter(auth: AuthConfig, reminders: ReminderPl
     requireRole('patient', 'doctor'),
     async (req, res) => {
       const { id } = appointmentIdSchema.parse(req.params);
-      res.json({ appointment: await cancelAppointment(req.user!, id) });
+      const appointment = await cancelAppointment(req.user!, id);
+      // Tells the other one of the two.
+      const byDoctor = req.user!.role === 'doctor';
+      await notify(req.log, byDoctor ? 'cancelledByDoctor' : 'cancelledByPatient', id);
+      res.json({ appointment });
     },
   );
 
@@ -60,7 +68,11 @@ export function createAppointmentsRouter(auth: AuthConfig, reminders: ReminderPl
     const { slotId } = rescheduleSchema.parse(req.body);
     const moved = await rescheduleAppointment(req.user!.id, id, slotId);
     // The old visit is cancelled, so its own reminders will find that out and stay silent.
-    await reminders.plan(moved.appointment);
+    // And the doctor hears "moved" once, instead of one booking and one cancellation.
+    await Promise.all([
+      reminders.plan(moved.appointment),
+      notify(req.log, 'moved', moved.appointment.id, moved.cancelled.id),
+    ]);
     res.json(moved);
   });
 
