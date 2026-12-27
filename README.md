@@ -5,7 +5,7 @@ A medical appointment and pharmacy platform. Portfolio project: **synthetic data
 Stack: React + TypeScript (Vite), Node.js + Express, MongoDB, Redis + BullMQ, Docker Compose.
 Project plan and rules: [CLAUDE.md](CLAUDE.md). Why things were chosen: [docs/DECISIONS.md](docs/DECISIONS.md).
 
-> Status: **Phases 0 to 4 are complete: the booking API, the web app, and reminders with live updates.** The API has register, login, refresh, logout, role guards, Redis rate limits, doctor search, weekly availability, free slots, booking, cancel, reschedule and appointment history lists, plus the admin part (invite doctors, switch them off, every visit, numbers, an audit log), all documented in Swagger. The web app (React) has login, register, a doctor list with a bookable week calendar, a visits page with cancel and reschedule, a weekly hours page for doctors, admin screens (overview, doctors with invite links, all visits), and light and dark themes. Both have automated tests. New in Phase 4: patients get a reminder email one day and one hour before a visit, new doctors get their invite link by email, and a bell in the header tells patients and doctors what changed, at once, over a live connection. Every night three jobs add new free times, repair stuck ones and add missing reminders. The deployment comes next.
+> Status: **Phases 0 to 4 are complete: the booking API, the web app, and reminders with live updates.** The API has register, login, refresh, logout, role guards, Redis rate limits, doctor search, weekly availability, free slots, booking, cancel, reschedule and appointment history lists, plus the admin part (invite doctors, switch them off, every visit, numbers, an audit log), all documented in Swagger. The web app (React) has login, register, a doctor list with a bookable week calendar, a visits page with cancel and reschedule, a weekly hours page for doctors, admin screens (overview, doctors with invite links, all visits), and light and dark themes. Both have automated tests. New in Phase 4: patients get a reminder email one day and one hour before a visit, new doctors get their invite link by email, and a bell in the header tells patients and doctors what changed, at once, over a live connection. Every night three jobs add new free times, repair stuck ones and add missing reminders. Phase 5 (deployment) has started: the live setup, with HTTPS and two copies of the API behind a load balancer, runs on a laptop and in CI. The rented server comes next.
 
 ## Run locally in 5 minutes
 
@@ -65,13 +65,47 @@ npm run lint && npm run typecheck && npm test
 ```
 apps/api      Express API and the worker for reminders and nightly jobs (nothing else talks to Mongo and Redis)
 apps/web      React app
-infra/        docker-compose files
+infra/        docker-compose files, and the script that starts and updates the live setup
 docs/         decision log
 ```
 
 ## Deploy to a server
 
-Coming in Phase 5 (VPS, DNS, Nginx, Let's Encrypt, CI/CD, backups).
+Coming next in Phase 5: the rented server, the domain, a real certificate, updates from GitHub and backups. What will run there already runs on your own computer.
+
+### Try the live setup on your own computer
+
+```bash
+make live
+```
+
+```bash
+make live-seed
+```
+
+Then open https://medbook.localhost. The browser warns you, because this practice certificate is signed by nobody it trusts. Emails land on http://localhost:8026.
+
+```
+                        browser
+                           |  HTTPS
+                    [ Nginx: the only open door ]
+                     |          |           |
+               the web app   [ api-1 ]   [ api-2 ]      [ worker ]
+              (plain files)       \          |           /
+                              [ MongoDB ]     [ Redis ]       no way in or out
+```
+
+- `make live` again updates it while people use it: one copy of the API after the other, and Nginx never stops (decisions 081 and 082).
+- `make live-logs` shows every request and which copy answered (`from=`).
+- `make live-down` stops it and keeps the data. It has its own data and passwords (`.env.live`), apart from development.
+
+To see the load balancer work, stop one copy and keep clicking around:
+
+```bash
+docker stop medbook-live-api-1-1
+```
+
+`make live` brings it back.
 
 ## Compliance note
 

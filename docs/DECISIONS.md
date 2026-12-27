@@ -563,3 +563,68 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **The danger:** a booking that is happening right now looks exactly the same for a few milliseconds. Freeing that slot could give one time to two patients. So only slots that nobody has touched for ten minutes count (`updatedAt`), and that check is part of the update itself. A time that is cancelled and booked again while the repair runs is safe too.
 - **Found by trying it, not by the tests:** adding free times went over all existing slots, and Mongoose wrote a new `updatedAt` on each, although nothing else changed. So right after that task no slot looked old enough, and the repair never did anything. All tests were green, because their stuck slot was at a time outside the doctor's hours. Now existing slots are not touched at all, and the test uses a real calendar.
 - **The other way round** (a slot says `free`, but has a visit) repairs itself at the next booking (decision 052).
+
+## 079. Nginx as the front door
+
+- **Chose:** Nginx is the only part of the live setup that the internet can reach. It does four jobs: HTTPS, handing out the finished files of the web app, passing `/api` on to the API (a reverse proxy), and sharing the work between two copies of the API (a load balancer).
+- **Why:** one small program (it used 11 MB of memory here) for all four jobs, on a server we rent for little money. It is also what most companies run, so there is an answer for every problem.
+- **Rejected:**
+  - Caddy: gets HTTPS certificates by itself with two lines of settings. The best choice if simple is all that counts. Here the goal is also to learn what happens.
+  - Traefik: finds new containers by itself. Useful with many services that come and go; we have three.
+  - HAProxy: the strongest load balancer of the four, but it does not hand out files, so we would need a second program.
+  - A load balancer from a cloud provider (AWS, Google): keeps working when a whole server dies. The right choice with more than one server, and it costs money every month even when nobody visits.
+  - Only Node: it could do all of this, but slower, and a mistake in our own code would then stand directly on the internet.
+
+## 080. One address for the web app and the API
+
+- **Chose:** `https://domain/` for the pages and `https://domain/api/` for the API, instead of `api.domain`.
+- **Why:** for the browser it is one website. No extra permission request (CORS "preflight") before each call, the login cookie never leaves its own site, and one certificate is enough. The built web app only knows `/api`, so the same image works for every domain.
+- **What it needs:** Nginx cuts off `/api`, so the routes in the code stay as they are. Two things the browser sees must know it, and get it from `PUBLIC_PATH`: the path of the login cookie and the API docs.
+- **Rejected:** `api.domain`. Better when other companies or a mobile app use the API too, or when it runs somewhere else. We can add it later without changing the code.
+
+## 081. Two copies of the API
+
+- **Chose:** `api-1` and `api-2` run the same image. Nginx gives each request to the copy with the fewest open connections (`least_conn`), because a live connection stays open for minutes and would make "one after the other" unfair.
+- **Why it just works:** the API remembers nothing between two requests. Sessions are in MongoDB; rate limits, jobs and the ring for live updates go through Redis. So it does not matter which copy answers.
+- **Measured** with three patients who book and cancel without a pause (about 200 requests per second) on a laptop:
+
+  | What happened                                 | Failed requests                                                              |
+  | --------------------------------------------- | ---------------------------------------------------------------------------- |
+  | One copy crashed                              | 2 of 1,618, the ones it was working on. It was back by itself within seconds |
+  | One copy was stopped                          | 0 of 1,218                                                                   |
+  | Both copies were updated, one after the other | 0 of 3,062                                                                   |
+
+- **A booking is never sent twice.** If a copy dies while it works on a `POST`, Nginx cannot know how far it got, so the visitor gets an error instead of maybe two bookings. In the test one of those bookings did exist in the database, although the patient had got an error. The full answer to this is an idempotency key, which we plan for the AI agent.
+- **A new connection for every request to the API** (`keepalive 0`). Since version 1.29.7 Nginx keeps them open, which is a bit faster. But then a request can meet a copy that is just hanging up, and fail although the other copy is fine. Between two containers on one computer a new connection costs almost nothing.
+- **The honest limit:** both copies, Nginx and the database are on one server. If that server dies, everything is gone until it is back. Two copies help against crashes and during updates, not against that. The next steps would be a second server, a load balancer from the provider in front, and a database that runs on several machines.
+
+## 082. Updates that nobody notices
+
+- **Chose:** `infra/live.sh` updates one part after the other and waits until each one is healthy: first `api-1`, then `api-2`, the worker, and the web app last, because new screens may need new endpoints. If a step fails the script stops, and what is left keeps running.
+- **Nginx is reloaded, not replaced.** In the first version the web app was inside the Nginx image, so every new version replaced Nginx. Measured: 3.6 seconds without a site and about 200 failed requests. Now the image of the web app only puts its files into a folder that Nginx reads, and Nginx gets the word to look again.
+- **Three small things make that safe:**
+  - The new rules are checked before they are copied. Tried with a mistake in them: the script stopped, and the site did not change.
+  - Old files stay for 30 days, because a tab that was opened before the update may still ask for them. `index.html` is replaced last and in one step.
+  - `keepalive_min_timeout 5s`. Without it, 43 of 13,324 requests were cut off in 12 reloads; with it, 0 of 11,866.
+- **What this asks from us:** for a few seconds the old and the new version run side by side. So a change of the API or the database must also work with the version before it.
+- **Still a short gap:** when Nginx itself gets a new version, a few times a year.
+- **Rejected:** Kubernetes and Docker Swarm. They do this for you, over many servers, and are the right tool there. For one server they are more work than everything they would replace.
+
+## 083. Locks in the live setup
+
+- **Two networks.** Nginx is in one, MongoDB and Redis in the other, and only our own code is in both. Nginx cannot even find the database. The data network has no way to the internet.
+- **The API logs in to MongoDB as a normal user** that can read and write our database and nothing else. The admin password is not in the API.
+- **Our containers cannot do much:** no root, no special rights, and a disk they cannot write to. The worker does not get the secret that signs logins, because it does not need it.
+- **Memory limits on every part,** so one that goes wrong is restarted instead of taking the server down.
+- **Rules for the browser** (Content-Security-Policy and a few more): the page only runs code from our own address. No exceptions like `unsafe-inline` were needed: `theme.js` is a file (decision 060), and Zod is told not to write code while the page runs (`zod-setup.ts`).
+- **"Only HTTPS from now on" (HSTS) counts for our address only.** Helmet, the package that sets such headers in the API, would also say it for every subdomain, and that can block something else on the same domain for a year.
+- **The log has no search words:** Nginx writes the path without the part after the "?".
+
+## 084. The live setup also runs on a laptop and in CI
+
+- **Chose:** the same files and the same script everywhere. On a laptop `make live` writes `.env.live` with random passwords and makes a practice certificate for `medbook.localhost` (names that end in `.localhost` always mean "this computer"). Emails go to a pretend mailbox.
+- **Why:** mistakes should happen here and not on the rented server. For the same reason CI starts the whole setup on a clean Linux machine for every pull request; Linux is stricter with file permissions than Docker on a Mac.
+- **The browser warns about the practice certificate,** and it is right: nobody it trusts has signed it. A real certificate needs a real domain (Let's Encrypt, next step).
+- **Separate from development:** other names, other data, other passwords. Both can run at the same time.
+- **Fake people only on a practice address.** `make live-seed` refuses every other domain, because the password of those accounts is public.
+- **Still open for the real server:** a real certificate, a real mail server, the first admin account, and backups.
