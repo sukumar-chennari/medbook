@@ -1,6 +1,6 @@
 COMPOSE = docker compose -f infra/docker-compose.yml --env-file .env
 
-.PHONY: help up down restart logs ps seed slots test lint reset check-env
+.PHONY: help up down restart logs ps seed nightly test lint reset check-env
 
 help: ## Show the available commands
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-8s %s\n", $$1, $$2}'
@@ -31,8 +31,8 @@ ps: check-env ## Show service status and health
 seed: check-env ## Load synthetic data into MongoDB
 	$(COMPOSE) exec api npm run seed
 
-slots: check-env ## Create bookable slots for the next 4 weeks
-	$(COMPOSE) exec api npm run slots
+nightly: check-env ## Do the nightly jobs right now and show what they changed
+	$(COMPOSE) exec worker npm run nightly
 
 test: check-env ## Run API tests inside a container
 	@# Two test files at a time. Jest would take one per CPU core, too much for a laptop with 8 GB.

@@ -1,5 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { loadWorkerEnv } from './config/env';
+import { createNightlyWorker } from './jobs/nightly';
 import { createReminderWorker } from './jobs/reminders';
 import { createLogger } from './lib/logger';
 import { createMailer } from './lib/mailer';
@@ -28,6 +29,7 @@ async function main(): Promise<void> {
     mailer: createMailer(env.SMTP_URL, env.MAIL_FROM),
     webUrl: env.CORS_ORIGIN,
   });
+  const nightly = createNightlyWorker(redis, logger);
 
   // The worker has no web address, so Docker's health check looks at the age of this file.
   // It is only refreshed while MongoDB and Redis answer.
@@ -45,13 +47,17 @@ async function main(): Promise<void> {
     clearInterval(heartbeat);
     // Safety net. A job that is cut off here is picked up again later.
     setTimeout(() => process.exit(1), 9_000).unref();
-    await reminders.close(); // lets the emails that are being sent finish first
+    // Lets the emails that are being sent, and a nightly task that is running, finish first.
+    await Promise.all([reminders.close(), nightly.close()]);
     doorbell.close();
     await Promise.allSettled([disconnectMongo(), redis.quit()]);
     process.exit(0);
   };
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));
+
+  // Last, because it waits for Redis. Reminders and shutting down must work in the meantime.
+  await nightly.schedule();
 }
 
 main().catch((err) => {

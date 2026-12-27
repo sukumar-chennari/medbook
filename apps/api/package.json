@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "seed": "tsx src/scripts/seed.ts",
-    "slots": "tsx src/scripts/generate-slots.ts"
+    "nightly": "tsx src/scripts/nightly.ts"
   },
   "dependencies": {
     "@socket.io/redis-adapter": "^8.3.0",

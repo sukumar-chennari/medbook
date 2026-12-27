@@ -2,7 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
 import pino from 'pino';
-import { createReminderQueue, createReminderWorker } from '../src/jobs/reminders';
+import {
+  createReminderQueue,
+  createReminderWorker,
+  openReminderQueue,
+  planMissingReminders,
+} from '../src/jobs/reminders';
 import { Appointment } from '../src/models/appointment';
 import { HOUR, makePatient, makeVisit } from './helpers/admin';
 import { clearTestDb, DB_START_TIMEOUT_MS, startTestDb, stopTestDb } from './helpers/db';
@@ -139,5 +144,57 @@ withRedis('reminders (real Redis)', () => {
 
     await until(async () => (await jobs.getJob(`${visit.id}-day`)) === undefined);
     expect(mailer.sent).toHaveLength(0);
+  });
+
+  describe('the nightly check', () => {
+    let queue: ReturnType<typeof openReminderQueue>;
+    beforeAll(() => void (queue = openReminderQueue(redis, { prefix, retryAfterMs: 100 })));
+    afterAll(() => queue.close());
+
+    it('adds only the notes that are missing', async () => {
+      const complete = await visitDueIn(HOUR);
+      await planner.plan(complete);
+      const forgotten = await visitDueIn(HOUR);
+      const halfForgotten = await visitDueIn(HOUR);
+      await planner.plan(halfForgotten);
+      await (await jobs.getJob(`${halfForgotten.id}-hour`))!.remove();
+
+      expect(await planMissingReminders(queue)).toBe(3);
+
+      const all = [complete, forgotten, halfForgotten];
+      const ids = all.flatMap(({ id }) => [`${id}-day`, `${id}-hour`]);
+      expect(await waiting()).toEqual(ids.sort());
+      expect(await planMissingReminders(queue)).toBe(0); // nothing left to do
+    });
+
+    it('adds a note that works like any other: on time, and again if sending fails', async () => {
+      mailer.down = true;
+      const visit = await visitDueIn(500);
+      await planMissingReminders(queue);
+
+      const job = await jobs.getJob(`${visit.id}-day`);
+      expect(job!.delay).toBeGreaterThan(0);
+      await until(async () => ((await jobs.getJob(job!.id!))?.attemptsMade ?? 0) >= 2);
+      mailer.down = false;
+      await until(() => mailer.sent.length === 1);
+    });
+
+    it('does not send one again that was already sent', async () => {
+      const visit = await visitDueIn(300);
+      await planner.plan(visit);
+      await until(() => mailer.sent.length === 1);
+      await until(async () => (await jobs.getJob(`${visit.id}-day`)) === undefined);
+
+      expect(await planMissingReminders(queue)).toBe(0);
+    });
+
+    it('leaves out visits that are cancelled, or already over', async () => {
+      const cancelled = await visitDueIn(HOUR);
+      await Appointment.updateOne({ _id: cancelled._id }, { status: 'cancelled' });
+      await visitDueIn(-26 * HOUR);
+
+      expect(await planMissingReminders(queue)).toBe(0);
+      expect(await waiting()).toEqual([]);
+    });
   });
 });

@@ -9,11 +9,12 @@ import { Appointment } from '../models/appointment';
 import { User } from '../models/user';
 import { saveNotification } from '../services/notification.service';
 
-// REMINDERS, in three parts:
+// REMINDERS, in four parts:
 //
 //   1. createReminderQueue   the API writes "remind them at 10:00 tomorrow" into Redis
 //   2. createReminderWorker  another program (src/worker.ts) picks the note up when it is time
 //   3. sendReminder          looks the visit up again, and sends the email if it still makes sense
+//   4. planMissingReminders  once a night: adds the notes that part 1 could not write
 //
 // Why not a timer inside the API? A timer lives in memory: restart the API and it is gone.
 // A note in Redis is still there.
@@ -37,18 +38,20 @@ export interface ReminderPlanner {
   plan(appointment: { id: string; start: Date }): Promise<void>;
 }
 
-// ---------- 1. Planning (the API) ----------
+// Only tests change these: their own corner of Redis, and no minute of waiting.
+interface QueueOptions {
+  prefix?: string;
+  retryAfterMs?: number;
+}
 
-export function createReminderQueue(
-  redisUrl: string,
-  logger: Logger,
-  // Only tests change these: their own corner of Redis, and no minute of waiting.
-  { prefix, retryAfterMs = MINUTE }: { prefix?: string; retryAfterMs?: number } = {},
-): ReminderPlanner & { close(): Promise<void> } {
-  // Its own connection that gives up quickly. A patient is waiting for the answer to a booking.
-  const redis = createRedis(redisUrl, logger, { enableOfflineQueue: false, commandTimeout: 2_000 });
-  const queue = new Queue<ReminderData, void, ReminderKind>(QUEUE, {
-    connection: redis,
+type ReminderQueue = Queue<ReminderData, void, ReminderKind>;
+
+export function openReminderQueue(
+  connection: Redis,
+  { prefix, retryAfterMs = MINUTE }: QueueOptions = {},
+): ReminderQueue {
+  const queue: ReminderQueue = new Queue(QUEUE, {
+    connection,
     prefix,
     defaultJobOptions: {
       // If sending fails: again after 1, 2, 4 and 8 minutes.
@@ -60,31 +63,53 @@ export function createReminderQueue(
   });
   // createRedis already logs connection problems. Without a listener they would be printed twice.
   queue.on('error', () => undefined);
+  return queue;
+}
+
+// The notes for one visit. Booked for this afternoon? Then the "one day before" moment has already
+// passed, and only the other one is left.
+function notesFor({ id, start }: { id: string; start: Date }, now: Date) {
+  return (['day', 'hour'] as const)
+    .map((kind) => ({
+      name: kind,
+      data: { appointmentId: id },
+      opts: {
+        // Two jobs cannot have the same id, so planning twice does not send two emails.
+        jobId: `${id}-${kind}`,
+        delay: start.getTime() - LEAD[kind] - now.getTime(),
+      },
+    }))
+    .filter((note) => note.opts.delay > 0);
+}
+
+// ---------- 1. Planning (the API) ----------
+
+export function createReminderQueue(
+  redisUrl: string,
+  logger: Logger,
+  options: QueueOptions = {},
+): ReminderPlanner & { close(): Promise<void> } {
+  // Its own connection that gives up quickly. A patient is waiting for the answer to a booking.
+  const redis = createRedis(redisUrl, logger, { enableOfflineQueue: false, commandTimeout: 2_000 });
+  const queue = openReminderQueue(redis, options);
 
   return {
     // Never throws. The visit is already booked, and a missing reminder is no reason to tell the
     // patient that the booking failed.
-    async plan({ id, start }) {
-      const jobs = (['day', 'hour'] as const)
-        .map((kind) => ({
-          name: kind,
-          data: { appointmentId: id },
-          opts: {
-            // Two jobs cannot have the same id, so planning twice does not send two emails.
-            jobId: `${id}-${kind}`,
-            delay: start.getTime() - LEAD[kind] - Date.now(),
-          },
-        }))
-        // Booked for this afternoon? Then the "one day before" moment has already passed.
-        .filter((job) => job.opts.delay > 0);
-      if (jobs.length === 0) return;
+    async plan(visit) {
+      const notes = notesFor(visit, new Date());
+      if (notes.length === 0) return;
 
       try {
         // BullMQ would wait until Redis is back, however long that takes.
         if (redis.status !== 'ready') throw new Error('Redis is not reachable');
-        await queue.addBulk(jobs);
+        await queue.addBulk(notes);
       } catch (err) {
-        logger.error({ err: (err as Error).message, appointmentId: id }, 'reminders not planned');
+        // The nightly check adds them (part 4).
+        logger.error(
+          { err: (err as Error).message, appointmentId: visit.id },
+          'reminders not planned',
+        );
       }
     },
     async close() {
@@ -162,4 +187,26 @@ export async function sendReminder(
   await saveNotification(doorbell, kind === 'day' ? 'dayBefore' : 'hourBefore', appointmentId);
   await mailer.send(reminderEmail({ patient, doctor, start: visit.start, webUrl, now }));
   return true;
+}
+
+// ---------- 4. Once a night: is one missing? ----------
+
+// If Redis was away when somebody booked, their visit has no notes. This compares the visits in
+// MongoDB with the notes in Redis and adds what is missing. Answers how many that were.
+//
+// It cannot send a reminder twice: once one is sent its moment has passed, and only moments that
+// are still ahead count here.
+export async function planMissingReminders(
+  queue: ReminderQueue,
+  now: Date = new Date(),
+): Promise<number> {
+  const visits = await Appointment.find({ status: 'booked', start: { $gt: now } })
+    .select('start')
+    .lean();
+  const notes = visits.flatMap(({ _id, start }) => notesFor({ id: _id.toString(), start }, now));
+
+  const states = await Promise.all(notes.map((note) => queue.getJobState(note.opts.jobId)));
+  const missing = notes.filter((_, i) => states[i] === 'unknown'); // = Redis has no such note
+  if (missing.length > 0) await queue.addBulk(missing);
+  return missing.length;
 }
