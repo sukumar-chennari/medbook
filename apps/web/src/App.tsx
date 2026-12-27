@@ -1,25 +1,30 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { Link, Navigate, Route, Routes } from 'react-router';
 import { Layout } from './components/Layout';
 import { Logo } from './components/Logo';
 import { primaryButton } from './components/styles';
-import {
-  DoctorsAdmin,
-  EditDoctor,
-  FirstDoctorAdmin,
-  NewDoctor,
-} from './features/admin/DoctorsAdmin';
-import { OverviewPage } from './features/admin/OverviewPage';
-import { VisitsPage } from './features/admin/VisitsPage';
 import { AppointmentsPage } from './features/appointments/AppointmentsPage';
 import { AvailabilityPage } from './features/availability/AvailabilityPage';
 import { InvitePage } from './features/auth/InvitePage';
 import { LoginPage } from './features/auth/LoginPage';
 import { RegisterPage } from './features/auth/RegisterPage';
-import { RequireAuth } from './features/auth/RequireAuth';
+import { Loading, RequireAuth } from './features/auth/RequireAuth';
 import { DoctorsWorkspace, FirstDoctor, OpenDoctor } from './features/doctors/DoctorsWorkspace';
 import { refreshSession } from './lib/api';
 import { useAuthStore } from './stores/auth';
+
+// Patients and doctors never see the admin screens, so they do not download them either. The browser
+// fetches them when an admin opens the first one.
+type AdminScreens = typeof import('./features/admin');
+const adminScreen = (name: keyof AdminScreens) =>
+  lazy(async () => ({ default: (await import('./features/admin'))[name] }));
+
+const OverviewPage = adminScreen('OverviewPage');
+const DoctorsAdmin = adminScreen('DoctorsAdmin');
+const FirstDoctorAdmin = adminScreen('FirstDoctorAdmin');
+const NewDoctor = adminScreen('NewDoctor');
+const EditDoctor = adminScreen('EditDoctor');
+const VisitsPage = adminScreen('VisitsPage');
 
 function NotFound() {
   return (
@@ -64,7 +69,14 @@ export function App() {
           </Route>
           <Route path="appointments" element={<AppointmentsPage />} />
           <Route path="availability" element={<AvailabilityPage />} />
-          <Route path="admin" element={<RequireAuth role="admin" />}>
+          <Route
+            path="admin"
+            element={
+              <Suspense fallback={<Loading />}>
+                <RequireAuth role="admin" />
+              </Suspense>
+            }
+          >
             <Route index element={<OverviewPage />} />
             <Route path="doctors" element={<DoctorsAdmin />}>
               <Route index element={<FirstDoctorAdmin />} />

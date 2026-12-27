@@ -30,6 +30,13 @@ const apiSchema = sharedSchema.extend({
   // How many proxies (Nginx...) stand in front of the API. 0 on a laptop, 1 behind Nginx.
   // Must be exact: it decides which IP address the rate limiter blames.
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
+  // Where visitors find the API under the web address: nothing on a laptop, /api on the live site,
+  // where the web app and the API share one address. Nginx cuts it off again, so our routes stay
+  // the same. Only the login cookie and the API docs have to know it.
+  PUBLIC_PATH: z
+    .string()
+    .regex(/^(\/[\w-]+)*$/, 'must be empty or look like /api')
+    .default(''),
 });
 
 export type Env = z.infer<typeof apiSchema>;

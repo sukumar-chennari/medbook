@@ -34,6 +34,7 @@ async function main(): Promise<void> {
     accessTtlMinutes: env.ACCESS_TOKEN_TTL_MINUTES,
     refreshTtlDays: env.REFRESH_TOKEN_TTL_DAYS,
     secureCookies: env.NODE_ENV === 'production',
+    publicPath: env.PUBLIC_PATH,
   };
   const app = createApp({
     logger,

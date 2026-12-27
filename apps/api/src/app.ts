@@ -57,7 +57,9 @@ export function createApp({
   // dodge the limiter.
   if (trustProxyHops > 0) app.set('trust proxy', trustProxyHops);
 
-  app.use(helmet()); // safe default security headers
+  // Safe default security headers. "Only HTTPS from now on" is for our own address: helmet would also
+  // say it for every subdomain, and we do not know what will run there.
+  app.use(helmet({ strictTransportSecurity: { includeSubDomains: false } }));
   app.use(cors({ origin: corsOrigin, credentials: true }));
   app.use(
     pinoHttp({
@@ -69,7 +71,7 @@ export function createApp({
   app.use(cookieParser()); // fills req.cookies
 
   // API documentation. /openapi.json is the machine-readable spec; /docs is the Swagger page.
-  const spec = buildOpenApiSpec();
+  const spec = buildOpenApiSpec(auth.publicPath);
   app.get('/openapi.json', (_req, res) => void res.json(spec));
   app.use(
     '/docs',

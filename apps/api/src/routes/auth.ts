@@ -45,7 +45,7 @@ export function createAuthRouter(
     httpOnly: true,
     secure: config.secureCookies,
     sameSite: 'strict',
-    path: '/auth',
+    path: `${config.publicPath ?? ''}/auth`,
   };
   const setRefreshCookie = (res: Response, token: string, expires: Date) =>
     res.cookie(REFRESH_COOKIE, token, { ...cookieOptions, expires });

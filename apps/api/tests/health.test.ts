@@ -46,3 +46,12 @@ describe('unknown routes', () => {
     expect(res.body.error.code).toBe('NOT_FOUND');
   });
 });
+
+describe('security headers', () => {
+  it('asks for HTTPS on our own address only, not on every subdomain', async () => {
+    const res = await request(buildApp()).get('/health');
+
+    expect(res.headers['strict-transport-security']).toBe('max-age=31536000');
+    expect(res.headers['content-security-policy']).toContain("default-src 'self'");
+  });
+});

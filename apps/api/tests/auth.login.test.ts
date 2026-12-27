@@ -74,6 +74,21 @@ describe('POST /auth/login', () => {
     expect(body).not.toMatch(/passwordHash|argon2/);
   });
 
+  it('sends the cookie to the public address of the API: /api/auth behind Nginx', async () => {
+    const api = request(buildApp({ auth: { ...testAuthConfig, publicPath: '/api' } }));
+
+    const loggedIn = await api
+      .post('/auth/login')
+      .send({ email: account.email, password: account.password });
+    expect(loggedIn.headers['set-cookie'][0]).toContain('Path=/api/auth;');
+    // Deleting it only works with the same path.
+    const loggedOut = await api.post('/auth/logout');
+    expect(loggedOut.headers['set-cookie'][0]).toContain('Path=/api/auth;');
+
+    const spec = await api.get('/openapi.json');
+    expect(spec.body.servers[0].url).toBe('/api');
+  });
+
   it('marks the cookie Secure when secureCookies is on (production)', async () => {
     const res = await request(buildApp({ auth: { ...testAuthConfig, secureCookies: true } }))
       .post('/auth/login')

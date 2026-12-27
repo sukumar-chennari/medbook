@@ -12,6 +12,7 @@ import {
   visit,
   type Call,
 } from './helpers/fake-api';
+import { liveAddress } from '../src/lib/useDoorbell';
 import { sockets } from './helpers/fake-socket';
 import { openApp } from './helpers/open-app';
 
@@ -36,9 +37,20 @@ describe('the live connection', () => {
 
     expect(await socket()).toMatchObject({
       url: API,
-      options: { auth: { token: 'token-1' }, transports: ['websocket'] },
+      options: { path: '/socket.io', auth: { token: 'token-1' }, transports: ['websocket'] },
     });
     expect(sockets).toHaveLength(1);
+  });
+
+  it('finds the API on a laptop and on the live site, where it is under /api', () => {
+    expect(liveAddress('http://localhost:4000', 'http://localhost:5173/')).toEqual({
+      origin: 'http://localhost:4000',
+      path: '/socket.io',
+    });
+    expect(liveAddress('/api', 'https://medbook.example/appointments')).toEqual({
+      origin: 'https://medbook.example',
+      path: '/api/socket.io',
+    });
   });
 
   it('is not opened for a visitor', async () => {
