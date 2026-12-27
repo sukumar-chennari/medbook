@@ -79,6 +79,17 @@ describe('generateSlotsForDoctor', () => {
     expect((await Slot.findById(first._id))?.status).toBe('booked');
   });
 
+  it('does not touch a slot that is already there, not even its "last changed" time', async () => {
+    const id = await doctorWithWeek();
+    await generateSlotsForDoctor(id, { now });
+    const before = await Slot.find({ doctorId: id }).sort({ start: 1 }).lean();
+    expect(before[0]).toMatchObject({ createdAt: expect.any(Date), updatedAt: expect.any(Date) });
+
+    await generateSlotsForDoctor(id, { now });
+
+    expect(await Slot.find({ doctorId: id }).sort({ start: 1 }).lean()).toEqual(before);
+  });
+
   it('tops up as time passes: a week later it adds the newest week', async () => {
     const id = await doctorWithWeek();
     await generateSlotsForDoctor(id, { now });

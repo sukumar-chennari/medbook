@@ -5,7 +5,7 @@ A medical appointment and pharmacy platform. Portfolio project: **synthetic data
 Stack: React + TypeScript (Vite), Node.js + Express, MongoDB, Redis + BullMQ, Docker Compose.
 Project plan and rules: [CLAUDE.md](CLAUDE.md). Why things were chosen: [docs/DECISIONS.md](docs/DECISIONS.md).
 
-> Status: **Phases 0 to 3 are complete (the booking API and the web app), and Phase 4 has started.** The API has register, login, refresh, logout, role guards, Redis rate limits, doctor search, weekly availability, free slots, booking, cancel, reschedule and appointment history lists, plus the admin part (invite doctors, switch them off, every visit, numbers, an audit log), all documented in Swagger. The web app (React) has login, register, a doctor list with a bookable week calendar, a visits page with cancel and reschedule, a weekly hours page for doctors, admin screens (overview, doctors with invite links, all visits), and light and dark themes. Both have automated tests. New in Phase 4: patients get a reminder email one day and one hour before a visit, new doctors get their invite link by email, and a bell in the header tells patients and doctors what changed, at once, over a live connection. Nightly jobs come next.
+> Status: **Phases 0 to 4 are complete: the booking API, the web app, and reminders with live updates.** The API has register, login, refresh, logout, role guards, Redis rate limits, doctor search, weekly availability, free slots, booking, cancel, reschedule and appointment history lists, plus the admin part (invite doctors, switch them off, every visit, numbers, an audit log), all documented in Swagger. The web app (React) has login, register, a doctor list with a bookable week calendar, a visits page with cancel and reschedule, a weekly hours page for doctors, admin screens (overview, doctors with invite links, all visits), and light and dark themes. Both have automated tests. New in Phase 4: patients get a reminder email one day and one hour before a visit, new doctors get their invite link by email, and a bell in the header tells patients and doctors what changed, at once, over a live connection. Every night three jobs add new free times, repair stuck ones and add missing reminders. The deployment comes next.
 
 ## Run locally in 5 minutes
 
@@ -43,9 +43,9 @@ This creates 1 admin, 8 doctors and 3 patients. It is safe to run again. Every a
 
 Try it: http://localhost:4000/doctors?q=cardio
 
-`make seed` also gives every doctor a working week (most: Monday to Friday, 10:00 to 13:00 Indian time) and creates bookable 30 minute slots for the next 4 weeks. Open a doctor's slots with `http://localhost:4000/doctors/<id>/slots` (take the `id` from the search). Slots only exist 4 weeks ahead, so run `make slots` now and then to top them up (a nightly job will do it later).
+`make seed` also gives every doctor a working week (most: Monday to Friday, 10:00 to 13:00 Indian time) and creates bookable 30 minute slots for the next 4 weeks. Open a doctor's slots with `http://localhost:4000/doctors/<id>/slots` (take the `id` from the search). Slots only exist 4 weeks ahead. The worker adds the newest day every night, together with two small repairs; `make nightly` does the same right now and shows what it changed.
 
-Other commands: `make help` lists them (`logs`, `ps`, `seed`, `slots`, `test`, `restart`, `down`, `reset`).
+Other commands: `make help` lists them (`logs`, `ps`, `seed`, `nightly`, `test`, `restart`, `down`, `reset`).
 
 After you change API or worker code, run `make restart`. Automatic reload does not work through Docker Desktop's file sharing on a Mac (decision 033).
 
@@ -63,7 +63,7 @@ npm run lint && npm run typecheck && npm test
 ## Layout
 
 ```
-apps/api      Express API and the worker that sends reminders (nothing else talks to Mongo and Redis)
+apps/api      Express API and the worker for reminders and nightly jobs (nothing else talks to Mongo and Redis)
 apps/web      React app
 infra/        docker-compose files
 docs/         decision log

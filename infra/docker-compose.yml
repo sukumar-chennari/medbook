@@ -89,7 +89,8 @@ services:
       retries: 6
       start_period: 20s
 
-  # Same code and same image as the API, but another program: it sends the reminder emails.
+  # Same code and same image as the API, but another program: it sends the reminder emails and does
+  # the nightly jobs.
   worker:
     build:
       context: ..

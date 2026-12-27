@@ -16,8 +16,8 @@ import { Slot } from '../models/slot';
 import type { SlotQueryInput } from '../schemas/slots';
 import { doctorIds, isActiveDoctor } from './doctor-status';
 
-// Slots are created this many days ahead (decision 034). A nightly job will keep the window
-// rolling in Phase 4; until then `make slots` (or saving availability) tops it up.
+// Slots are created this many days ahead (decision 034). Every night a job adds the newest day
+// (jobs/nightly.ts).
 export const BOOKING_HORIZON_DAYS = 28;
 const MAX_LIST_DAYS = 31;
 const MINUTE_MS = 60_000;
@@ -76,6 +76,7 @@ function onlyDuplicateKeyErrors(err: unknown): boolean {
 // (same doctor, same start) is left alone, whatever its status. A booked slot is never reset.
 async function saveMissingSlots(doctorId: string, planned: PlannedSlot[]): Promise<number> {
   if (planned.length === 0) return 0;
+  const madeAt = { createdAt: new Date(), updatedAt: new Date() };
 
   try {
     const result = await Slot.bulkWrite(
@@ -84,9 +85,18 @@ async function saveMissingSlots(doctorId: string, planned: PlannedSlot[]): Promi
           filter: { doctorId, start: slot.start },
           // $setOnInsert = "only write these fields if we are creating the slot now".
           update: {
-            $setOnInsert: { doctorId, start: slot.start, end: slot.end, status: 'free' },
+            $setOnInsert: {
+              doctorId,
+              start: slot.start,
+              end: slot.end,
+              status: 'free',
+              ...madeAt,
+            },
           },
           upsert: true,
+          // Mongoose would write a new updatedAt on every slot, also on those that exist already.
+          // Then none would ever look old enough to freeStuckSlots.
+          timestamps: false,
         },
       })),
       { ordered: false },

@@ -110,8 +110,8 @@ export async function bookAppointment(
     // repairs a slot that was wrongly "free", and answer like any other lost race (decision 052).
     if (isDuplicateKeyError(err)) throw slotTaken();
 
-    // Any other failure: only undo what we did ourselves. If this undo also fails, the original error matters more;
-    // the stuck slot is the known gap that a cleanup job will cover later.
+    // Any other failure: only undo what we did ourselves. If this undo also fails, the original
+    // error matters more, and freeStuckSlots repairs the slot tonight.
     await Slot.updateOne({ _id: slot._id, status: 'booked' }, { $set: { status: 'free' } }).catch(
       () => undefined,
     );
@@ -157,7 +157,7 @@ function ownedBy(actor: AppointmentActor): { patientId?: string; doctorId?: stri
 //      and is the actor's, and mark it cancelled". Tap Cancel twice, or ten times at once, and only
 //      one command finds it. The rest find nothing.
 //   2. THEN give the slot back. Appointment first, slot second: a crash in between leaves a slot
-//      stuck as "booked" (the known gap of decision 051), never a free slot with a booked
+//      stuck as "booked" (freeStuckSlots repairs that), never a free slot with a booked
 //      appointment on it.
 export async function cancelAppointment(
   actor: AppointmentActor,
@@ -199,6 +199,29 @@ async function whyNotCancellable(
     );
   }
   return new AppError(409, 'APPOINTMENT_STARTED', 'This appointment has already started');
+}
+
+const STUCK_AFTER_MS = 10 * 60_000;
+
+// Once a night (jobs/nightly.ts): a slot that says "booked" although nobody has a visit there goes
+// back to "free". It happens when the server stops between the two steps of booking or cancelling.
+// Answers how many there were.
+//
+// A booking that is happening RIGHT NOW looks exactly the same for a few milliseconds: the slot is
+// taken, the appointment is not written yet. Freeing that one could give the time to two patients.
+// So only slots that nobody has touched for ten minutes count.
+export async function freeStuckSlots(now: Date = new Date()): Promise<number> {
+  const withVisit = await Appointment.distinct('slotId', { status: 'booked', start: { $gt: now } });
+  const result = await Slot.updateMany(
+    {
+      status: 'booked',
+      start: { $gt: now },
+      updatedAt: { $lt: new Date(now.getTime() - STUCK_AFTER_MS) },
+      _id: { $nin: withVisit },
+    },
+    { $set: { status: 'free' } },
+  );
+  return result.modifiedCount;
 }
 
 export interface RescheduleResult {
@@ -251,7 +274,8 @@ export async function rescheduleAppointment(
     );
     return { appointment: booked, cancelled };
   } catch (err) {
-    // The original error matters more; a failed undo is the known gap of decision 051/053.
+    // The original error matters more. If the undo fails too, the patient sees both visits and can
+    // cancel one.
     await cancelAppointment({ id: patientId, role: 'patient' }, booked.id, now).catch(
       () => undefined,
     );

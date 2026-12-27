@@ -271,8 +271,7 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 
 ## 045. Slots exist 4 weeks ahead and must be topped up
 
-- **Chose:** `BOOKING_HORIZON_DAYS = 28`. Slots are made when a doctor saves a week, by `make slots`, and by `make seed`.
-- **Limit to remember:** nothing creates new slots automatically as time passes, so after 4 weeks without a top-up the calendar runs dry. A nightly background job (Phase 4, BullMQ) will call the same `generateSlotsForAllDoctors()`.
+- **Chose:** `BOOKING_HORIZON_DAYS = 28`. Slots are made when a doctor saves a week, by `make seed`, and every night by a job that adds the newest day (decision 077).
 
 ## 046. Listing slots: public, free and future only, by Indian date
 
@@ -308,7 +307,7 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 
 - **Chose:** if saving the appointment fails after the slot was claimed, the code sets the slot back to `free` (only if it is still `booked`).
 - **Why:** MongoDB transactions need a replica set, and our Docker MongoDB is a single server. Adding one is possible later (decision to revisit before deploy).
-- **Known gap:** if the server crashes between the two steps, the slot stays `booked` with no appointment. A cleanup job can find such slots later (booked slot without a booked appointment).
+- **Known gap:** if the server crashes between the two steps, the slot stays `booked` with no appointment. The nightly repair finds such slots (decision 078).
 
 ## 052. A duplicate-key error while booking is a lost race, not a crash
 
@@ -321,7 +320,7 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 
 - **Chose:** `POST /appointments/:id/cancel`. The patient who booked it, or the doctor it is with, may cancel. Admins get 403 for now. Not allowed once the appointment has started.
 - **Two steps, in this order:** (1) one atomic update on the appointment, `booked` to `cancelled`, only if it is still booked, not started, and owned by the caller; (2) then the slot goes `booked` to `free`. Cancelling twice, or ten times at once, frees the slot once. If a late second cancel arrived after somebody else rebooked the slot, it is refused and the new patient keeps the slot.
-- **Why appointment first, slot second:** a crash between the two leaves a slot stuck as `booked` (same known gap as decision 051, one cleanup job fixes both). The other order could leave a free slot with a booked appointment on it, which is worse.
+- **Why appointment first, slot second:** a crash between the two leaves a slot stuck as `booked` (same known gap as decision 051, and the nightly repair of decision 078 fixes both). The other order could leave a free slot with a booked appointment on it, which is worse.
 - **Ownership answers 404, not 403:** an appointment that is not yours looks exactly like one that does not exist, so nobody can discover which appointment ids exist.
 - **Known limit:** if the doctor changed their week after the booking, the freed slot may be at a time they no longer work. To be fixed together with leave days.
 - **Next (separate step):** reschedule = book the new slot first, then cancel the old one, so a failed reschedule never leaves the patient with nothing.
@@ -332,7 +331,7 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **Why this order:** if the new slot is gone, nothing has changed and the patient keeps their appointment. Cancelling first could leave them with nothing. If step 3 fails after step 2 succeeded (for example the old appointment was cancelled in another tab a moment ago), the new booking is cancelled again, so the patient never holds two appointments.
 - **Same doctor only** (`400 DIFFERENT_DOCTOR`); the same slot is refused (`400 SAME_SLOT`). Moving to another doctor is a new booking plus a cancel. The reason text is carried over.
 - **No new database rule needed:** reschedule is built from booking and cancel, so it inherits their race safety. Tests: 10 reschedules of one appointment at once give one winner and no leaked slots; two patients after the same new slot give one winner and the loser keeps the old appointment.
-- **Known gap (same as 051 and 053):** if the undo itself fails, or the server crashes between the steps, a slot can stay stuck as `booked`, or the patient briefly holds both. A cleanup job will repair this later.
+- **Known gap (same as 051 and 053):** if the undo itself fails, or the server crashes between the steps, a slot can stay stuck as `booked`, or the patient holds both visits. The nightly repair frees the slot (decision 078). It cannot know that two visits were meant to be one, but the patient sees both and can cancel one.
 
 ## 055. History lists: one endpoint, the page of the person in the token
 
@@ -506,7 +505,7 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **A booking never fails because of a reminder.** If Redis is down, the visit is booked, the log says which reminders are missing, and the patient waits 2 seconds at most.
 - **A trap we avoided:** BullMQ has a "fail fast" option, but if Redis is down when the API starts, that queue stays broken after Redis is back. We look at the connection ourselves instead, and tried it: Redis off, back on, frozen and restarted.
 - **The email says who and when, never why.** No reason and no speciality, and the subject does not name the doctor, because it shows on a locked phone.
-- **Known gap:** reminders that could not be planned while Redis was down stay missing. The nightly job (step 4d) will add them.
+- **Reminders that could not be planned** while Redis was down are added at night (decision 077).
 
 ## 073. Messages behind the bell
 
@@ -547,3 +546,20 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 - **A trap we avoided:** the Socket.IO packages send to Redis without looking at the answer. If Redis is away, that is an error nobody handles, and Node stops the whole program for it. We catch it, write one line in the log and go on. Tried with a Redis that was off, back on and frozen.
 - **A second one:** "send to these rooms" with an empty list means "send to everybody". The doorbell does nothing when there is nobody to tell.
 - **Stopping the API** hangs up on the browsers first. Otherwise it would wait for them to leave, and they never do.
+
+## 077. Nightly jobs
+
+- **Chose:** three small tasks in the worker, every night at 3:00 Indian time: add the newest day of free times, free stuck times (decision 078), and add reminders that are missing. BullMQ keeps the plan in Redis, so with two workers a task is still done once a night. If one fails it is tried again after 1, 2, 4 and 8 minutes, and the other two are done anyway.
+- **They repair, they do not count on last night.** Each task compares how things are with how they should be, and changes only the difference. So running one twice, or after a week of pause, is safe. (The word for this is "idempotent".)
+- **Also once at every start.** This closes a trap in BullMQ: starting the worker replaces the plan, also a run that is overdue. On a computer that is off at 3:00 the jobs would never run. The option `immediately` runs them at the start, and then every night.
+- **A reminder is never sent twice by this.** Once it is sent its moment has passed, and only moments that are still ahead are added.
+- **Known limits:** a visit booked for the same day while Redis was down gets no reminder, because the night comes too late. And if a doctor saves new hours in the same moment as the job runs, times from the old hours can come back; saving again removes them.
+- **By hand:** `make nightly` does the three tasks right now and prints what they changed. It replaces `make slots`, which did only the first.
+- **Rejected:** a cron job on the server. It lives outside the project, does not run on a laptop, does not try again, and would run once per server.
+
+## 078. Freeing stuck times
+
+- **What is stuck:** a future slot says `booked`, but no booked appointment belongs to it. It happens when the server stops between the two steps of booking or cancelling (decisions 051 and 053). Without a repair, nobody could ever book that time.
+- **The danger:** a booking that is happening right now looks exactly the same for a few milliseconds. Freeing that slot could give one time to two patients. So only slots that nobody has touched for ten minutes count (`updatedAt`), and that check is part of the update itself. A time that is cancelled and booked again while the repair runs is safe too.
+- **Found by trying it, not by the tests:** adding free times went over all existing slots, and Mongoose wrote a new `updatedAt` on each, although nothing else changed. So right after that task no slot looked old enough, and the repair never did anything. All tests were green, because their stuck slot was at a time outside the doctor's hours. Now existing slots are not touched at all, and the test uses a real calendar.
+- **The other way round** (a slot says `free`, but has a visit) repairs itself at the next booking (decision 052).
