@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useDoorbell } from '../../lib/useDoorbell';
 import { listMessages, markRead, type Messages } from './api';
 
-const EVERY_MINUTE = 60_000;
+const MINUTE = 60_000;
 
 // The messages of one person, and a way to say "these were seen".
 export function useMessages(userId: string) {
@@ -9,10 +10,18 @@ export function useMessages(userId: string) {
   // The user id is part of the key, so one person can never be shown another's cached messages.
   const queryKey = ['notifications', userId];
 
+  const connected = useDoorbell(() => {
+    void queryClient.invalidateQueries({ queryKey });
+    // Every message is about a visit, so a list of visits on the screen is out of date too.
+    void queryClient.invalidateQueries({ queryKey: ['appointments'] });
+  });
+
   const messages = useQuery({
     queryKey,
     queryFn: listMessages,
-    refetchInterval: EVERY_MINUTE, // pauses by itself while the tab is in the background
+    // The safety net. With a live connection we hear everything at once, except a ring that got lost
+    // on the way; without one, this is all we have. Pauses while the tab is in the background.
+    refetchInterval: connected ? 5 * MINUTE : MINUTE,
   });
 
   const seen = useMutation({

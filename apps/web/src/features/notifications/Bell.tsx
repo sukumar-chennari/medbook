@@ -39,8 +39,9 @@ export function Bell({ user }: { user: User }) {
         <Icon name="bell" className="size-5.5" />
         {unread > 0 && (
           <span
+            key={unread} // a new number is a new element, so it pops again
             aria-hidden="true"
-            className="absolute top-1 right-0.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-ink px-1 text-[0.6875rem] leading-none font-semibold text-page tabular-nums ring-2 ring-page"
+            className="absolute top-1 right-0.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-ink px-1 text-[0.6875rem] leading-none font-semibold text-page tabular-nums ring-2 ring-page motion-safe:animate-pop"
           >
             {unread > 9 ? '9+' : unread}
           </span>

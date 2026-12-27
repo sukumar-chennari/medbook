@@ -522,8 +522,28 @@ What we chose, why, and the alternative we rejected. Add an entry for every real
 
 ## 074. The bell in the browser
 
-- **The browser asks every minute,** and only while the tab is in view. Simple, and good enough until live updates come in step 4c. It stays useful after that, for the moments when the live connection is broken.
+- **The browser asks every minute,** and only while the tab is in view. Simple, and good enough until live updates come in step 4c. (They are there since decision 075; asking stays as the safety net.)
 - **Opening the panel marks the messages as read,** by their ids. "Mark all as read" would be shorter, but it would also swallow a message that arrived a second ago and was never on the screen.
 - **What was new keeps its dot until the panel closes.** Otherwise everything would look old in the moment you look at it.
 - **The number goes away before the server has answered.** If saving failed, it comes back. The number is counted from the same list the panel shows, so the two can never disagree.
 - **Found by looking, not by a test:** the panel opened where it was scrolled to last time, so a new message could be hidden above. It now opens at the top, and a test checks that.
+
+## 075. Live updates: the server rings, the browser looks
+
+- **Chose:** every open tab keeps one WebSocket connection to the API (Socket.IO). When a message is saved for somebody, the API rings at their tabs. The ring has **no content**. The browser then asks the normal endpoints what is new, and the bell and the list of visits change at once.
+- **Why a ring without content:** the normal endpoints already check who is asking and what they may see. Sending the message itself would need the same rules a second time, and one mistake there would leak a visit to a stranger. **Cost:** one more small request per ring.
+- **The way of a ring:** API or worker -> Redis -> every copy of the API -> its own browsers. It has to go through Redis, because no browser is connected to the worker, and with two copies of the API the person may be connected to the other one. The Socket.IO Redis adapter and emitter do this.
+- **The ring comes after saving.** Whoever hears it looks at once, and the message has to be there.
+- **Only WebSocket.** Socket.IO normally starts with many small requests that must all reach the same copy of the API. One connection has no such problem, so the load balancer needs no special rule.
+- **The old check stays as a safety net:** every 5 minutes with a live connection, every minute without one. Redis does not keep a ring for somebody who is away for a moment, so a ring can get lost. The page also looks after every new connection.
+- **Rejected:** Server-Sent Events. They would be enough, because browsers only listen here. But they cannot send our access token in a header, and we would have to build the reconnecting and the way through Redis ourselves.
+- **For the deployment (Phase 5):** Nginx must pass the `Upgrade` header on, or no WebSocket gets through.
+
+## 076. Who may keep a live connection open
+
+- **The same access token and the same check as for every request** (`verifyAccessToken`). The token comes in the first message: not in the address, because addresses end up in log files, and not as a cookie, because a browser sends cookies along from any website.
+- **The connection ends when the token does.** A request is over in a moment, but a connection could stay open for days, long after the account was switched off. After 15 minutes at most the API hangs up, the browser gets a new token if it still can, and connects again.
+- **Browsers cannot say anything here.** The API listens to no event from them, and hangs up on anybody who sends more than a token needs.
+- **A trap we avoided:** the Socket.IO packages send to Redis without looking at the answer. If Redis is away, that is an error nobody handles, and Node stops the whole program for it. We catch it, write one line in the log and go on. Tried with a Redis that was off, back on and frozen.
+- **A second one:** "send to these rooms" with an empty list means "send to everybody". The doorbell does nothing when there is nobody to tell.
+- **Stopping the API** hangs up on the browsers first. Otherwise it would wait for them to leave, and they never do.

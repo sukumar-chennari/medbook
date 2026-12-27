@@ -17,10 +17,12 @@ import {
 } from './helpers/admin';
 import { clearTestDb, DB_START_TIMEOUT_MS, startTestDb, stopTestDb } from './helpers/db';
 import { makeDoctor } from './helpers/doctors';
+import { createFakeDoorbell } from './helpers/fake-doorbell';
 import { createFakeMailer } from './helpers/fake-mailer';
 import { buildApp } from './helpers/session';
 
-const app = buildApp();
+const doorbell = createFakeDoorbell();
+const app = buildApp({ doorbell });
 
 beforeAll(async () => {
   await startTestDb();
@@ -30,6 +32,7 @@ beforeAll(async () => {
 }, DB_START_TIMEOUT_MS);
 afterEach(async () => {
   jest.restoreAllMocks();
+  doorbell.rings.length = 0;
   await clearTestDb();
 });
 afterAll(stopTestDb);
@@ -153,7 +156,7 @@ describe('who hears about what', () => {
 
 describe('reminders behind the bell', () => {
   const mailer = createFakeMailer();
-  const deps = { mailer, webUrl: '' };
+  const deps = { mailer, doorbell, webUrl: '' };
   beforeEach(() => (mailer.down = false));
 
   it('is there once, even when the email failed and the job ran again', async () => {
@@ -173,8 +176,8 @@ describe('reminders behind the bell', () => {
   it('shows "one hour before" instead of "one day before", not both', async () => {
     const { patient, bell, visit } = await people();
     const { id } = await visit(HOUR / 2);
-    await saveNotification('dayBefore', id);
-    await saveNotification('hourBefore', id);
+    await saveNotification(doorbell, 'dayBefore', id);
+    await saveNotification(doorbell, 'hourBefore', id);
 
     const { unread, notifications } = await bell(patient);
 
@@ -185,11 +188,43 @@ describe('reminders behind the bell', () => {
   it('disappears when the visit has started or was cancelled', async () => {
     const { patient, kinds, visit } = await people();
     const [started, cancelled] = [await visit(-HOUR), await visit()];
-    await saveNotification('hourBefore', started.id);
-    await saveNotification('dayBefore', cancelled.id);
+    await saveNotification(doorbell, 'hourBefore', started.id);
+    await saveNotification(doorbell, 'dayBefore', cancelled.id);
     await Appointment.updateOne({ _id: cancelled._id }, { status: 'cancelled' });
 
     expect(await kinds(patient)).toEqual([]);
+  });
+});
+
+describe('the doorbell', () => {
+  it('rings for exactly those who got a message', async () => {
+    const { doctorId, patientId, patient, doctor, admin, visit } = await people();
+    const slot = await makeFreeSlot(doctorId, 48 * HOUR);
+
+    await patient('post', '/appointments', { slotId: slot.id });
+    await doctor('post', `/appointments/${(await visit()).id}/cancel`);
+    await admin('post', `/admin/appointments/${(await visit()).id}/cancel`);
+    await sendReminder((await visit(HOUR / 2)).id, 'hour', {
+      mailer: createFakeMailer(),
+      doorbell,
+      webUrl: '',
+    });
+
+    expect(doorbell.rings).toEqual([[doctorId], [patientId], [patientId, doctorId], [patientId]]);
+  });
+
+  it('rings only after the message is there to be found', async () => {
+    const { visit } = await people();
+    const { id } = await visit();
+    const found: Promise<number>[] = [];
+
+    await saveNotification(
+      { ring: () => void found.push(Notification.countDocuments().exec()) },
+      'dayBefore',
+      id,
+    );
+
+    expect(await Promise.all(found)).toEqual([1]);
   });
 });
 
@@ -240,7 +275,7 @@ describe('saving', () => {
   it('cannot be there twice: MongoDB refuses a second copy', async () => {
     const { patientId, visit } = await people();
     const { id } = await visit();
-    await saveNotification('dayBefore', id);
+    await saveNotification(doorbell, 'dayBefore', id);
 
     const copy = Notification.create({ userId: patientId, appointmentId: id, kind: 'dayBefore' });
 
@@ -250,11 +285,13 @@ describe('saving', () => {
   it('a message that was read stays read when it is saved again', async () => {
     const { patient, bell, visit } = await people();
     const { id } = await visit();
-    await saveNotification('dayBefore', id);
+    await saveNotification(doorbell, 'dayBefore', id);
     const shown = (await bell(patient)).notifications.map((n: { id: string }) => n.id);
     await patient('post', '/notifications/read', { ids: shown });
 
-    await Promise.all([1, 2, 3].map(() => notify(pino({ level: 'silent' }), 'dayBefore', id)));
+    await Promise.all(
+      [1, 2, 3].map(() => notify({ log: pino({ level: 'silent' }), doorbell }, 'dayBefore', id)),
+    );
 
     expect(await bell(patient)).toMatchObject({ unread: 0, notifications: [{ read: true }] });
   });
@@ -266,7 +303,7 @@ describe('saving', () => {
     const { patientId, visit } = await people();
     const { id } = await visit();
 
-    const res = await client(buildApp({ logger }), tokenFor(patientId, 'patient'))(
+    const res = await client(buildApp({ logger, doorbell }), tokenFor(patientId, 'patient'))(
       'post',
       `/appointments/${id}/cancel`,
     );
@@ -275,6 +312,7 @@ describe('saving', () => {
     expect(res.body.appointment.status).toBe('cancelled');
     expect(lines.join('')).toMatch(new RegExp(`${id}.*notification not saved`));
     expect(lines.join('')).not.toMatch(/chest pain|Asha/);
+    expect(doorbell.rings).toEqual([]);
   });
 
   it('is deleted by MongoDB after 90 days', async () => {

@@ -9,6 +9,7 @@ import { createDoctorsRouter } from '../src/routes/doctors';
 import { createNotificationsRouter } from '../src/routes/notifications';
 import { healthRouter } from '../src/routes/health';
 import { testAuthConfig } from './helpers/config';
+import { createFakeDoorbell } from './helpers/fake-doorbell';
 import { createFakeMailer } from './helpers/fake-mailer';
 import { buildApp } from './helpers/session';
 
@@ -48,13 +49,17 @@ describe('OpenAPI spec', () => {
   it('documents every real route, and nothing that does not exist', () => {
     const reminders = { plan: async () => undefined };
     const mailer = createFakeMailer();
+    const doorbell = createFakeDoorbell();
     const real = [
       ...routesOf(healthRouter({}), '/health'),
       ...routesOf(createAuthRouter(testAuthConfig), '/auth'),
       ...routesOf(createDoctorsRouter(testAuthConfig), '/doctors'),
-      ...routesOf(createAppointmentsRouter(testAuthConfig, reminders), '/appointments'),
+      ...routesOf(
+        createAppointmentsRouter(testAuthConfig, { reminders, doorbell }),
+        '/appointments',
+      ),
       ...routesOf(createNotificationsRouter(testAuthConfig), '/notifications'),
-      ...routesOf(createAdminRouter(testAuthConfig, { mailer, webUrl: '' }), '/admin'),
+      ...routesOf(createAdminRouter(testAuthConfig, { mailer, doorbell, webUrl: '' }), '/admin'),
     ].sort();
 
     expect(documentedOperations().sort()).toEqual(real);

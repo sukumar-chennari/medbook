@@ -7,6 +7,7 @@ import { Appointment } from '../src/models/appointment';
 import { HOUR, makePatient, makeVisit } from './helpers/admin';
 import { clearTestDb, DB_START_TIMEOUT_MS, startTestDb, stopTestDb } from './helpers/db';
 import { makeDoctor } from './helpers/doctors';
+import { createFakeDoorbell } from './helpers/fake-doorbell';
 import { createFakeMailer } from './helpers/fake-mailer';
 
 // The whole way through a REAL Redis: plan, wait, pick up, send. Like the rate limiter tests, these
@@ -29,7 +30,12 @@ withRedis('reminders (real Redis)', () => {
     redis = new Redis(url!, { maxRetriesPerRequest: null });
     jobs = new Queue('reminders', { connection: redis, prefix });
     planner = createReminderQueue(url!, logger, { prefix, retryAfterMs: 100 });
-    worker = createReminderWorker(redis, logger, { prefix, mailer, webUrl: 'http://localhost' });
+    worker = createReminderWorker(redis, logger, {
+      prefix,
+      mailer,
+      doorbell: createFakeDoorbell(),
+      webUrl: 'http://localhost',
+    });
     await jobs.waitUntilReady();
     await worker.waitUntilReady();
   }, DB_START_TIMEOUT_MS);

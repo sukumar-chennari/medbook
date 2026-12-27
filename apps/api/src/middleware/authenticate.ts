@@ -1,13 +1,6 @@
 import type { RequestHandler } from 'express';
-import jwt from 'jsonwebtoken';
 import { AppError } from '../lib/errors';
-import { USER_ROLES, type UserRole } from '../models/user';
-import type { AuthConfig } from '../services/token.service';
-
-export interface AuthUser {
-  id: string;
-  role: UserRole;
-}
+import { verifyAccessToken, type AuthConfig, type AuthUser } from '../services/token.service';
 
 // Tells TypeScript that after this middleware runs, "req.user" exists.
 declare global {
@@ -33,33 +26,8 @@ export function authenticate(config: AuthConfig): RequestHandler {
         'Send an access token as "Authorization: Bearer <token>"',
       );
     }
-    const token = header.slice('Bearer '.length).trim();
-
-    let payload: string | jwt.JwtPayload;
-    try {
-      // algorithms: ['HS256'] is important. Without pinning, a forger can claim a different
-      // algorithm (the famous "alg: none" trick) and skip the signature check entirely.
-      payload = jwt.verify(token, config.accessSecret, { algorithms: ['HS256'] });
-    } catch (err) {
-      // A separate code for "expired" lets the web app know it should refresh and retry,
-      // instead of sending the user to the login page.
-      if (err instanceof jwt.TokenExpiredError) {
-        throw new AppError(401, 'TOKEN_EXPIRED', 'Access token has expired');
-      }
-      throw new AppError(401, 'INVALID_TOKEN', 'Access token is invalid');
-    }
-
-    // The signature is valid, but still check the contents are what we issue.
-    const role = typeof payload === 'object' ? payload.role : undefined;
-    if (
-      typeof payload !== 'object' ||
-      typeof payload.sub !== 'string' ||
-      !USER_ROLES.includes(role as UserRole)
-    ) {
-      throw new AppError(401, 'INVALID_TOKEN', 'Access token is invalid');
-    }
-
-    req.user = { id: payload.sub, role: role as UserRole };
+    const { id, role } = verifyAccessToken(header.slice('Bearer '.length).trim(), config);
+    req.user = { id, role };
     next();
   };
 }

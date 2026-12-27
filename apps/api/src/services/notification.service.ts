@@ -1,12 +1,15 @@
 import type { Logger } from '../lib/logger';
+import type { Doorbell } from '../live/doorbell';
 import { Appointment } from '../models/appointment';
 import { AUDIENCE, Notification, type NotificationKind } from '../models/notification';
 import { doctorsOf, patientsOf } from './appointment.service';
 
 const SHOWN = 30;
 
-// Saves one message for everybody who should hear about it. Calling it again changes nothing.
+// Saves one message for everybody who should hear about it, and rings at their door. Calling it
+// again changes nothing (one more ring does no harm).
 export async function saveNotification(
+  doorbell: Doorbell,
   kind: NotificationKind,
   appointmentId: string,
   previousId?: string,
@@ -25,18 +28,20 @@ export async function saveNotification(
       },
     })),
   );
+  // Only now: whoever hears the ring looks at once, and the message has to be there.
+  doorbell.ring(AUDIENCE[kind].map((who) => people[who].toString()));
 }
 
 // The same for a request that already did its work. The visit IS booked or cancelled, so a missing
 // message must not turn the answer into an error. Only ids go into the log.
 export async function notify(
-  log: Pick<Logger, 'error'>,
+  { log, doorbell }: { log: Pick<Logger, 'error'>; doorbell: Doorbell },
   kind: NotificationKind,
   appointmentId: string,
   previousId?: string,
 ): Promise<void> {
   try {
-    await saveNotification(kind, appointmentId, previousId);
+    await saveNotification(doorbell, kind, appointmentId, previousId);
   } catch (err) {
     log.error({ err: (err as Error).message, kind, appointmentId }, 'notification not saved');
   }

@@ -1,6 +1,8 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
+import { AppError } from '../lib/errors';
 import { RefreshToken } from '../models/refresh-token';
+import { USER_ROLES, type UserRole } from '../models/user';
 
 // The token-related settings, passed in from the environment (and from tests).
 export interface AuthConfig {
@@ -25,6 +27,44 @@ export function signAccessToken(user: TokenUser, config: AuthConfig): string {
     expiresIn: config.accessTtlMinutes * 60, // seconds
     algorithm: 'HS256',
   });
+}
+
+export interface AuthUser {
+  id: string;
+  role: UserRole;
+}
+
+// The other half: is this a token we signed, and is it still valid? Used for every request
+// (middleware/authenticate.ts) and for every live connection (live/server.ts).
+export function verifyAccessToken(
+  token: string,
+  config: AuthConfig,
+): AuthUser & { expiresAt: Date } {
+  let payload: string | jwt.JwtPayload;
+  try {
+    // algorithms: ['HS256'] is important. Without pinning, a forger can claim a different
+    // algorithm (the famous "alg: none" trick) and skip the signature check entirely.
+    payload = jwt.verify(token, config.accessSecret, { algorithms: ['HS256'] });
+  } catch (err) {
+    // A separate code for "expired" lets the web app know it should refresh and retry,
+    // instead of sending the user to the login page.
+    if (err instanceof jwt.TokenExpiredError) {
+      throw new AppError(401, 'TOKEN_EXPIRED', 'Access token has expired');
+    }
+    throw new AppError(401, 'INVALID_TOKEN', 'Access token is invalid');
+  }
+
+  // The signature is valid, but still check the contents are what we issue.
+  const role = typeof payload === 'object' ? payload.role : undefined;
+  if (
+    typeof payload !== 'object' ||
+    typeof payload.sub !== 'string' ||
+    typeof payload.exp !== 'number' ||
+    !USER_ROLES.includes(role as UserRole)
+  ) {
+    throw new AppError(401, 'INVALID_TOKEN', 'Access token is invalid');
+  }
+  return { id: payload.sub, role: role as UserRole, expiresAt: new Date(payload.exp * 1000) };
 }
 
 // The refresh token is NOT a JWT. It is 32 random bytes, which nobody can guess or forge.

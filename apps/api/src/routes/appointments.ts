@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import type { ReminderPlanner } from '../jobs/reminders';
+import type { Doorbell } from '../live/doorbell';
 import { authenticate } from '../middleware/authenticate';
 import { requireRole } from '../middleware/require-role';
 import {
@@ -18,7 +19,10 @@ import { notify } from '../services/notification.service';
 import type { AuthConfig } from '../services/token.service';
 
 // Everything here needs a login.
-export function createAppointmentsRouter(auth: AuthConfig, reminders: ReminderPlanner): Router {
+export function createAppointmentsRouter(
+  auth: AuthConfig,
+  { reminders, doorbell }: { reminders: ReminderPlanner; doorbell: Doorbell },
+): Router {
   const router = Router();
 
   // GET /appointments?from=2026-12-22&to=2026-12-22&status=booked&page=1&limit=20
@@ -38,7 +42,7 @@ export function createAppointmentsRouter(auth: AuthConfig, reminders: ReminderPl
     const appointment = await bookAppointment(req.user!.id, slotId, reason);
     await Promise.all([
       reminders.plan(appointment),
-      notify(req.log, 'booked', appointment.id), // tells the doctor
+      notify({ log: req.log, doorbell }, 'booked', appointment.id), // tells the doctor
     ]);
     res.status(201).json({ appointment });
   });
@@ -56,7 +60,11 @@ export function createAppointmentsRouter(auth: AuthConfig, reminders: ReminderPl
       const appointment = await cancelAppointment(req.user!, id);
       // Tells the other one of the two.
       const byDoctor = req.user!.role === 'doctor';
-      await notify(req.log, byDoctor ? 'cancelledByDoctor' : 'cancelledByPatient', id);
+      await notify(
+        { log: req.log, doorbell },
+        byDoctor ? 'cancelledByDoctor' : 'cancelledByPatient',
+        id,
+      );
       res.json({ appointment });
     },
   );
@@ -71,7 +79,7 @@ export function createAppointmentsRouter(auth: AuthConfig, reminders: ReminderPl
     // And the doctor hears "moved" once, instead of one booking and one cancellation.
     await Promise.all([
       reminders.plan(moved.appointment),
-      notify(req.log, 'moved', moved.appointment.id, moved.cancelled.id),
+      notify({ log: req.log, doorbell }, 'moved', moved.appointment.id, moved.cancelled.id),
     ]);
     res.json(moved);
   });
