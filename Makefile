@@ -1,9 +1,11 @@
 COMPOSE = docker compose -f infra/docker-compose.yml --env-file .env
+LIVE = docker compose -f infra/docker-compose.prod.yml --env-file .env.live
 
-.PHONY: help up down restart logs ps seed nightly test lint reset check-env
+.PHONY: help up down restart logs ps seed nightly test lint reset check-env \
+	live live-seed live-logs live-down
 
 help: ## Show the available commands
-	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-8s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
 
 check-env:
 	@test -f .env || (echo "Missing .env file. Run:  cp .env.example .env" && exit 1)
@@ -43,3 +45,16 @@ lint: ## Lint all code (needs Node on your machine)
 
 reset: check-env ## Stop everything AND delete all data volumes
 	$(COMPOSE) down -v
+
+live: ## Start or update the live setup (release versions, HTTPS, two API copies)
+	@infra/live.sh
+
+live-seed: ## Fill the PRACTICE live setup with made-up people (never the real one)
+	@grep -q '^DOMAIN=.*\.localhost$$' .env.live || { echo "Only for a practice address (*.localhost)."; exit 1; }
+	$(LIVE) run --rm --no-deps -T -e NODE_ENV=development api-1 node dist/scripts/seed.js
+
+live-logs: ## Follow the logs of the live setup
+	$(LIVE) logs -f --tail=50
+
+live-down: ## Stop the live setup (data is kept)
+	$(LIVE) down

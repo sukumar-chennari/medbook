@@ -1,0 +1,123 @@
+# The front door of the live site. Nginx does four jobs here:
+#
+#   1. HTTPS               it holds the certificate, so nobody can listen in
+#   2. Hands out the web app  finished files, straight from the disk
+#   3. Reverse proxy       /api/... goes on to the API, which nobody can reach directly
+#   4. Load balancer       there are two copies of the API, and it shares the work between them
+#
+# ${DOMAIN} is filled in by publish.sh, which also checks these rules before Nginx gets them.
+
+# ---------- The two copies of the API ----------
+
+upstream api {
+    zone api 64k; # what Nginx knows about the copies, shared by all its processes
+    least_conn;   # the next request goes to the copy with the fewest open connections
+
+    # If a copy does not answer, leave it out for 5 seconds and use the other one.
+    server api-1:4000 resolve max_fails=1 fail_timeout=5s;
+    server api-2:4000 resolve max_fails=1 fail_timeout=5s;
+    # A new container gets a new address. "resolve" asks Docker again every 2 seconds.
+    resolver 127.0.0.11 valid=2s;
+
+    # A fresh connection for every request. With connections that stay open, a request could be sent
+    # into one that a stopping copy is just closing. Nginx would not know whether a booking got
+    # through, and would have to answer with an error.
+    keepalive 0;
+}
+
+# One line per request: who, what, the answer, how long, and which copy of the API answered.
+# Without the part after "?", because that is what people searched for.
+map $request_uri $path_only {
+    ~^(?<path>[^?]*) $path;
+}
+log_format live '$time_iso8601 $remote_addr "$request_method $path_only" $status '
+                '${request_time}s from=$upstream_addr';
+server_tokens off; # do not tell everybody which version runs here
+
+# After a "reload" the old Nginx processes close their waiting connections. This gives a visitor who is
+# just sending something on one of them 5 more seconds, instead of cutting them off.
+keepalive_min_timeout 5s;
+
+# ---------- Port 80: only sends people to HTTPS ----------
+
+server {
+    listen 80 default_server;
+    access_log /dev/stdout live;
+
+    location = /nginx-health {
+        access_log off;
+        allow 127.0.0.1;
+        deny all;
+        return 204;
+    }
+    location / {
+        return 301 https://${DOMAIN}$request_uri;
+    }
+}
+
+# ---------- Port 443: the site ----------
+
+ssl_protocols TLSv1.2 TLSv1.3;
+ssl_session_cache shared:tls:10m; # a returning visitor connects faster
+
+# Somebody who comes with another name, or only with our IP address (mostly robots that try every
+# address on the internet), gets no answer.
+server {
+    listen 443 ssl default_server;
+    ssl_reject_handshake on;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${DOMAIN};
+    access_log /dev/stdout live;
+    ssl_certificate     /etc/nginx/certs/fullchain.pem;
+    ssl_certificate_key /etc/nginx/certs/privkey.pem;
+
+    root /usr/share/nginx/html;
+    # Our own files were already compressed when the image was built, as small as possible. Answers of
+    # the API are compressed on the way.
+    gzip_static on;
+    gzip on;
+    gzip_proxied any;
+    gzip_types application/json;
+
+    # The API. The slash at the end of proxy_pass cuts off "/api": /api/doctors -> /doctors
+    location /api/ {
+        proxy_pass http://api/;
+        include /etc/nginx/conf.d/parts/api-proxy.conf;
+        proxy_read_timeout 30s;
+    }
+
+    # The live connection starts as a normal request that asks for an "Upgrade" to WebSocket. These
+    # two headers are not passed on unless we say so.
+    location /api/socket.io/ {
+        proxy_pass http://api/socket.io/;
+        include /etc/nginx/conf.d/parts/api-proxy.conf;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 60s; # Socket.IO says something every 25 seconds
+    }
+
+    # The name of these files changes whenever their content does (index-Cytv6rrU.js), so a browser
+    # can keep them for a year. An old name that does not exist any more must be a 404.
+    location /assets/ {
+        include /etc/nginx/conf.d/parts/web-headers.conf;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        try_files $uri =404;
+    }
+
+    # Robots try /.env and /.git on every site, hoping for forgotten secrets.
+    location ~ /\. {
+        return 404;
+    }
+
+    # Everything else is a page of the web app: /appointments is no file, React shows that page.
+    # The browser has to ask every time whether index.html is still the newest.
+    location / {
+        include /etc/nginx/conf.d/parts/web-headers.conf;
+        add_header Cache-Control "no-cache";
+        try_files $uri /index.html;
+    }
+}
