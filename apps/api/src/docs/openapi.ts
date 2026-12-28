@@ -24,7 +24,7 @@ import {
 // Everything else (paths, responses) is written by hand below. A test checks that
 // every real route is listed here, so a new endpoint without docs fails CI.
 
-export function buildOpenApiSpec(): Json {
+export function buildOpenApiSpec(publicPath = ''): Json {
   return {
     openapi: '3.0.3',
     info: {
@@ -58,7 +58,7 @@ export function buildOpenApiSpec(): Json {
           '**403** means "we know who you are, and this is not allowed".',
       ].join('\n'),
     },
-    servers: [{ url: '/', description: 'This server' }],
+    servers: [{ url: publicPath || '/', description: 'This server' }],
     tags: [
       { name: 'Health', description: 'Is the service and its dependencies up?' },
       { name: 'Doctors', description: 'Find doctors (public)' },

@@ -11,6 +11,8 @@ export interface AuthConfig {
   refreshTtlDays: number;
   // Cookies marked "secure" are only sent over HTTPS. True in production, false on localhost.
   secureCookies: boolean;
+  // Where visitors find the API: '' or '/api' (config/env.ts, PUBLIC_PATH).
+  publicPath?: string;
 }
 
 interface TokenUser {

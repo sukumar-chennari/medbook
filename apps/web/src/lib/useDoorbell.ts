@@ -3,6 +3,13 @@ import { io } from 'socket.io-client';
 import { useAuthStore } from '../stores/auth';
 import { API_URL } from './api';
 
+// API_URL is http://localhost:4000 on a laptop, and only /api on the live site, where the web app and
+// the API share one address. Socket.IO wants the address and the path separately.
+export function liveAddress(apiUrl: string, page: string): { origin: string; path: string } {
+  const { origin, pathname } = new URL(apiUrl, page);
+  return { origin, path: `${pathname.replace(/\/$/, '')}/socket.io` };
+}
+
 // Keeps one connection to the API open while somebody is logged in. When something changed for this
 // person the API rings, and we call `look`. The ring does not say what changed: `look` asks the
 // normal endpoints. Returns whether the connection is there right now.
@@ -15,7 +22,8 @@ export function useDoorbell(look: () => void): boolean {
   // A new token (every 15 minutes) means a new connection, because the API ends the old one.
   useEffect(() => {
     if (!token) return;
-    const socket = io(API_URL, { auth: { token }, transports: ['websocket'] });
+    const { origin, path } = liveAddress(API_URL, window.location.href);
+    const socket = io(origin, { path, auth: { token }, transports: ['websocket'] });
 
     socket.on('changed', () => onRing());
     socket.on('connect', () => {

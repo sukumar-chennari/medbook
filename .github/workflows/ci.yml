@@ -45,3 +45,23 @@ jobs:
       - run: npm run build
       # Fails the build on high or critical known vulnerabilities in dependencies.
       - run: npm audit --audit-level=high
+
+  # Starts the whole live setup on a clean Linux machine, like the server will be: build the release
+  # images, HTTPS, two copies of the API. Then updates it once, like every later deployment does.
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SITE: https://medbook.localhost
+      CURL: curl --silent --show-error --fail --cacert infra/certs/fullchain.pem
+    steps:
+      - uses: actions/checkout@v7
+      - run: infra/live.sh
+      - run: make live-seed
+      - run: $CURL $SITE/ | grep '<title>MedBook'
+      - run: $CURL $SITE/api/health
+      - run: $CURL "$SITE/api/doctors?q=cardio" | grep Cardiology
+      - run: infra/live.sh
+      - run: $CURL $SITE/api/health
+      - if: failure()
+        run: docker compose -f infra/docker-compose.prod.yml --env-file .env.live logs --tail=80

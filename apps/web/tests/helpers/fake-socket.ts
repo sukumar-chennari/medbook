@@ -9,7 +9,7 @@ class FakeSocket {
   closed = false;
   private listeners: [string, Listener][] = [];
   readonly url: string;
-  readonly options: { auth: { token: string }; transports: string[] };
+  readonly options: { path: string; auth: { token: string }; transports: string[] };
 
   constructor(url: string, options: FakeSocket['options']) {
     this.url = url;

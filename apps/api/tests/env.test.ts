@@ -31,6 +31,14 @@ describe('loadEnv', () => {
       /JWT_ACCESS_SECRET/,
     );
   });
+
+  it('takes a public path only in the form /api', () => {
+    expect(loadEnv(valid).PUBLIC_PATH).toBe('');
+    expect(loadEnv({ ...valid, PUBLIC_PATH: '/api' }).PUBLIC_PATH).toBe('/api');
+    for (const wrong of ['api', '/api/', '/', 'https://x.example/api']) {
+      expect(() => loadEnv({ ...valid, PUBLIC_PATH: wrong })).toThrow(/PUBLIC_PATH/);
+    }
+  });
 });
 
 describe('loadWorkerEnv', () => {

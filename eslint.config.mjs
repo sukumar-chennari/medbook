@@ -12,4 +12,6 @@ export default defineConfig(
     files: ['apps/web/**/*.{ts,tsx}', 'apps/web/public/*.js'],
     languageOptions: { globals: globals.browser },
   },
+  // Runs inside MongoDB, which gives it `db`.
+  { files: ['infra/mongo/*.js'], languageOptions: { globals: { db: 'readonly' } } },
 );
